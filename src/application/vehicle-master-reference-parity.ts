@@ -20,6 +20,8 @@ export type LegacyVehicleProductNameRow = {
   maker: string;
   model: string;
   subModel: string;
+  /** 연식(예: 2027). 있으면 정리값 세대의 생산 기간과 맞는지 읽기 전용으로 점검한다. */
+  modelYear?: string | number | null;
 };
 
 export type VehicleNameParityIssueCode =
@@ -27,7 +29,8 @@ export type VehicleNameParityIssueCode =
   | 'GENERATION_CODE_SUFFIX_DRIFT'
   | 'GENERATION_CODE_SUFFIX_TIME_MISMATCH'
   | 'PRODUCT_USES_DRIFTED_MASTER_NAME'
-  | 'PRODUCT_REFERENCE_NAME_MISMATCH';
+  | 'PRODUCT_REFERENCE_NAME_MISMATCH'
+  | 'PRODUCT_MODEL_YEAR_OUTSIDE_GENERATION';
 
 export type VehicleNameParityIssue = {
   code: VehicleNameParityIssueCode;
@@ -177,6 +180,36 @@ export function auditVehicleNameReferenceParity(input: {
       expectedSubModels: masterIssue?.expectedSubModels ?? [...new Set(candidates.map((row) => row.subModel))].sort(),
       suggestedSubModel: masterIssue?.suggestedSubModel ?? null,
       ...(relatedMasterId ? { relatedMasterId } : {}),
+    });
+  }
+
+  // 연식이 정리값 세대의 생산 기간을 넘으면(예: 2027년식인데 정리값이 2022~2026 세대) 사람이 맞춘 값이 어긋난 것이라
+  // «확인 필요»로만 올린다(읽기 전용, 고치지 않음). 연식이 없거나 기간이 열려 있으면 판단하지 않는다.
+  for (const product of input.productRows ?? []) {
+    const modelYear = year(String(product.modelYear ?? ''));
+    if (modelYear === null) continue;
+    const maker = text(product.maker);
+    const model = text(product.model);
+    const subModel = text(product.subModel);
+    const own = input.masterRows.filter((row) => key(row.maker, row.model, row.subModel) === key(maker, model, subModel));
+    if (!own.length) continue;
+    const fits = (row: VehicleNameReferenceRow) =>
+      (year(row.yearStart) ?? Number.NEGATIVE_INFINITY) <= modelYear && modelYear <= (year(row.yearEnd) ?? Number.POSITIVE_INFINITY);
+    if (own.some(fits)) continue;
+    const alternatives = [...new Set(input.masterRows
+      .filter((row) => key(row.maker, row.model) === key(maker, model) && fits(row))
+      .map((row) => text(row.subModel)))].sort();
+    issues.push({
+      code: 'PRODUCT_MODEL_YEAR_OUTSIDE_GENERATION',
+      severity: 'HOLD',
+      entityKind: 'PRODUCT',
+      entityId: product.plateNumber || product.id,
+      maker,
+      model,
+      actualSubModel: subModel,
+      expectedSubModels: alternatives,
+      suggestedSubModel: alternatives.length === 1 ? alternatives[0]! : null,
+      relatedMasterId: own[0]!.id,
     });
   }
 
