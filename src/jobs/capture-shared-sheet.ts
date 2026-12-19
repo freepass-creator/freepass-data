@@ -30,6 +30,9 @@ export async function captureSharedSheetReadOnly(id: string, stats: CaptureDateS
       if (links === null) stats.plateLinksUnavailable = true;
       return captureFromBatchGet(id, shown, meta, readTime, before, after, stats, links ?? { spreadsheetId: id });
     } catch (e) {
+      // 원인 칸 위치(탭·줄·열 머리글·종류, 시트 값 없음)를 표준 오류로 남긴다 — 표준 출력(개수만)·에러 코드 문자열·재시도 규칙은 그대로.
+      const where = (e as { location?: { kind?: string; tab?: string; row?: number; column?: string } } | null)?.location;
+      if (where) console.error(`SHARED_SHEET_CAPTURE_SERIALS_MISMATCH_AT kind=${where.kind ?? '-'} tab=${where.tab ?? '-'} row=${where.row ?? '-'} column=${where.column ?? '-'} attempt=${attempt}`);
       if (attempt >= 3 || !(e instanceof Error) || !retryable.test(e.message)) throw e;
       await new Promise(r => setTimeout(r, 30_000));
     }
