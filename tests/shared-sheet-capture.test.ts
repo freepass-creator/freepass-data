@@ -158,6 +158,20 @@ describe('shared sheet capture keeps the year of date cells', () => {
     expect(() => rawCapture(ID, shownBatch, META(), T, extraRow, extraRow)).toThrow('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
     const otherCar = [...real]; otherCar[4] = '34나5678';
     expect(() => rawCapture(ID, shownBatch, META(), T, batch({ [ch.tab]: [otherCar] }), batch({ [ch.tab]: [otherCar] }))).toThrow('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+    // 원인 칸 위치(탭·줄·열 머리글·종류)가 에러 속성으로 따라온다 — 메시지는 그대로, 시트 값은 없다.
+    const where = (fn: () => unknown) => { try { fn(); } catch (e) { return (e as { location?: unknown; message: string }); } return null; };
+    const caught = where(() => rawCapture(ID, shownBatch, META(), T, batch({ [ch.tab]: [textOff] }), batch({ [ch.tab]: [textOff] })));
+    expect(caught?.message).toBe('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+    expect(caught?.location).toEqual({ kind: 'DATE_TEXT', tab: ch.tab, row: 2, column: '최초등록일' });
+    expect(JSON.stringify(caught?.location)).not.toContain('21-07');
+    expect((where(() => rawCapture(ID, shownBatch, META(), T, wrong, wrong))?.location as { kind: string }).kind).toBe('RANGES');
+    // 진단 모드(stats.mismatches): 던지지 않고 불일치 칸을 전부 모은다 — 두 칸이 어긋난 줄에서 둘 다 나온다.
+    const twoBad = [...real]; twoBad[at('최초등록일')] = '21-07'; twoBad[at('입고일자')] = 46247;
+    const diag: { datesFromSerial: number; mismatches: Array<{ kind: string; tab?: string | undefined; row?: number | undefined; column?: string | undefined }> } = { datesFromSerial: 0, mismatches: [] };
+    const diagCapture = (rawCapture as (...a: unknown[]) => unknown)(ID, shownBatch, META(), T, batch({ [ch.tab]: [twoBad] }), batch({ [ch.tab]: [twoBad] }), diag);
+    expect(diagCapture).toBeTruthy();
+    expect(diag.mismatches.map(m => `${m.kind}:${m.column}`).sort()).toEqual(['DATE_DISPLAY:입고일자', 'DATE_TEXT:최초등록일']);
+    expect(diag.mismatches.every(m => m.tab === ch.tab && m.row === 2)).toBe(true);
     const otherDate = [...real]; otherDate[at('입고일자')] = 46247;
     expect(() => rawCapture(ID, shownBatch, META(), T, batch({ [ch.tab]: [otherDate] }), batch({ [ch.tab]: [otherDate] }))).toThrow('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
     // 연도가 보이는 형식(yy-mm-dd)도 맞춰 본다; 시각이 붙은 값(소수)은 그날 날짜로, 머리줄은 그대로.

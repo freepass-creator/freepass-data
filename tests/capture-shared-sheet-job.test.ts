@@ -47,6 +47,19 @@ describe('capture-shared-sheet job: no output unless every check passes', () => 
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])).datesFromSerial).toBe(1);
     log.mockRestore();
   });
+  it('diagnose: --diagnose-mismatch 1 reads once, lists every mismatching cell by tab/row/column header (no sheet values), and writes nothing', async () => {
+    const withYear = (b: ReturnType<typeof batch>, year: unknown) => { const r = b.valueRanges.find(x => x.values.length > 1)!.values[1]!; r[at('연식')] = year; return b; };
+    reads.push(withYear(batch(46246), 2020), withYear(batch('08-12'), '2021'), withYear(batch(46246), 2020));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await main(['--spreadsheet', ID, '--diagnose-mismatch', '1']);
+    const out = JSON.parse(String(log.mock.calls.at(-1)?.[0]));
+    log.mockRestore();
+    expect(out.schema).toBe('freepass-data.shared-sheet-capture-mismatch-diagnosis/v1');
+    expect(out.mismatchCount).toBe(1);
+    expect(out.cells[0]).toMatchObject({ kind: 'NUMBER_DISPLAY', column: '연식', row: 2 });
+    expect(JSON.stringify(out)).not.toContain('2021');
+    await expect(main(['--spreadsheet', ID, '--diagnose-mismatch', '1', '--out', '/x'])).rejects.toThrow('DIAGNOSE_MISMATCH_READS_ONLY_ONLINE');
+  });
   it('online: a number cell whose display disagrees with its real value (both serial reads equal) stops after retries and writes nothing', async () => {
     vi.useFakeTimers();
     const out = await fresh();

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { captureFromBatchGet, type CaptureDateStats, sharedSheetCaptureRanges, sharedSheetPlateLinkRanges, supplierEnteredFromErp5, withSupplements, SHEETS_GRID_META_FIELDS, SHEETS_PLATE_LINK_FIELDS,
+import { captureFromBatchGet, type CaptureDateStats, type CaptureMismatchLocation, sharedSheetCaptureRanges, sharedSheetPlateLinkRanges, supplierEnteredFromErp5, withSupplements, SHEETS_GRID_META_FIELDS, SHEETS_PLATE_LINK_FIELDS,
   type SheetsBatchGet, type SheetsGridMeta, type SheetsPlateLinkGrid } from '../adapters/shared-sheet-capture.js';
 import type { SupplierEnteredRecord, SheetCorrection } from '../adapters/shared-sheet-source.js';
 import { readSheetsBatchGet, readSheetsGridFields, readSheetsMetadata } from '../infra/shared-sheet-capture-reader.js';
@@ -30,6 +30,9 @@ export async function captureSharedSheetReadOnly(id: string, stats: CaptureDateS
       if (links === null) stats.plateLinksUnavailable = true;
       return captureFromBatchGet(id, shown, meta, readTime, before, after, stats, links ?? { spreadsheetId: id });
     } catch (e) {
+      // 원인 칸 위치(탭·줄·열 머리글·종류, 시트 값 없음)를 표준 오류로 남긴다 — 표준 출력(개수만)·에러 코드 문자열·재시도 규칙은 그대로.
+      const where = (e as { location?: { kind?: string; tab?: string; row?: number; column?: string } } | null)?.location;
+      if (where) console.error(`SHARED_SHEET_CAPTURE_SERIALS_MISMATCH_AT kind=${where.kind ?? '-'} tab=${where.tab ?? '-'} row=${where.row ?? '-'} column=${where.column ?? '-'} attempt=${attempt}`);
       if (attempt >= 3 || !(e instanceof Error) || !retryable.test(e.message)) throw e;
       await new Promise(r => setTimeout(r, 30_000));
     }
@@ -39,9 +42,21 @@ export async function captureSharedSheetReadOnly(id: string, stats: CaptureDateS
 /** Capture the 15-tab shared input sheet into a private capture v1 file. stdout carries counts only (no plates/fees). */
 export async function main(args = process.argv.slice(2)) {
   const get = (k: string) => { const i = args.indexOf(k); const v = i >= 0 ? args[i + 1] : undefined; return v && !v.startsWith('--') ? v : undefined; };
-  const known = new Set(['--spreadsheet', '--out', '--from-batchget', '--from-batchget-serials', '--from-batchget-serials-after', '--grid-meta', '--read-time', '--erp5-capture', '--supplement', '--plate-links']);
+  const known = new Set(['--spreadsheet', '--out', '--from-batchget', '--from-batchget-serials', '--from-batchget-serials-after', '--grid-meta', '--read-time', '--erp5-capture', '--supplement', '--plate-links', '--diagnose-mismatch']);
   for (let i = 0; i < args.length; i += 2) if (!known.has(args[i]!) || !get(args[i]!)) throw new Error('INVALID_ARGUMENT');
   const id = get('--spreadsheet'), out = get('--out');
+  // 읽기 전용 진단(--diagnose-mismatch 1): 시트를 읽기만 하고 «보이는 값/실제 값» 불일치 칸을 전부 모아 탭·줄·열 머리글·종류로 출력한다.
+  // 파일·프리패스 데이터·시트에 쓰지 않고 잠금도 잡지 않는다(--out 불필요). 시트 값은 출력하지 않는다.
+  if (get('--diagnose-mismatch') === '1') {
+    if (!id || args.some(a => a === '--out' || a === '--from-batchget')) throw new Error('DIAGNOSE_MISMATCH_READS_ONLY_ONLINE');
+    const found: CaptureMismatchLocation[] = [];
+    await captureSharedSheetReadOnly(id, { datesFromSerial: 0, mismatches: found });
+    const byKind: Record<string, number> = {};
+    for (const m of found) byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
+    console.log(JSON.stringify({ schema: 'freepass-data.shared-sheet-capture-mismatch-diagnosis/v1', mismatchCount: found.length, capped: found.length >= 500, byKind,
+      cells: found.map(m => ({ kind: m.kind, tab: m.tab ?? null, row: m.row ?? null, column: m.column ?? null })) }));
+    return;
+  }
   if (!id || !out) throw new Error('SPREADSHEET_AND_OUT_REQUIRED');
   const local = get('--from-batchget');
   if (local && (!get('--read-time') || !get('--grid-meta'))) throw new Error('READ_TIME_AND_GRID_META_REQUIRED_FOR_LOCAL_BATCHGET');

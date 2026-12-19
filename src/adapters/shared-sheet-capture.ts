@@ -132,6 +132,9 @@ export const displayMatchesValue = (shown: string, v: number | boolean): boolean
   return compare(digits, places, roundedUnits(decimalDigits(v, percent), places));
 };
 
+/** 불일치 에러: 메시지(코드 문자열)는 그대로 두고, 원인 칸 위치(탭·줄·열 머리글·종류 — 시트 값은 없음)를 속성으로 붙인다. */
+export type CaptureMismatchLocation = { kind: string; tab?: string | undefined; row?: number | undefined; column?: string | undefined };
+const serialsMismatch = (location: CaptureMismatchLocation) => Object.assign(new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH'), { location });
 const IDENTITY_COLUMNS = ['회사명', '차량번호'].map(h => sharedSheetHeaders.indexOf(h)).filter(i => i >= 0);
 /** The displayed date must not contradict the serial: whatever parts it shows (월-일 · 연-월 · 연-월-일 · 월/일/연 · 일/월/연)
  * must fit the serial date under at least one reading. This is a second guard only — that nothing changed between the
@@ -151,7 +154,9 @@ export const sameReads = (a: SheetsBatchGet, b: SheetsBatchGet): boolean =>
   a?.spreadsheetId === b?.spreadsheetId && JSON.stringify(a?.valueRanges ?? null) === JSON.stringify(b?.valueRanges ?? null);
 
 /** Counts the capture reports on the side (public log: numbers only). */
-export type CaptureDateStats = { datesFromSerial: number; plateLinks?: number; plateLinksDropped?: number; plateLinksUnavailable?: boolean };
+export type CaptureDateStats = { datesFromSerial: number; plateLinks?: number; plateLinksDropped?: number; plateLinksUnavailable?: boolean;
+  /** 진단 모드(읽기 전용): 있으면 불일치를 던지지 않고 여기에 모은다(최대 500) — 원인 칸을 한 번에 다 찾는다. 없으면 기존처럼 첫 불일치에서 멈춘다. */
+  mismatches?: CaptureMismatchLocation[] };
 
 /** One values.batchGet response → validated capture v1. Rows are padded to the 74-column contract, blank rows kept.
  * serials (optional): the same ranges read as real values (dates as serial numbers) right BEFORE the displayed read, and
@@ -160,6 +165,7 @@ export type CaptureDateStats = { datesFromSerial: number; plateLinks?: number; p
 export function captureFromBatchGet(spreadsheetId: string, raw: SheetsBatchGet, meta: SheetsGridMeta, readTime: string,
   serials: SheetsBatchGet, serialsAfter: SheetsBatchGet, stats?: CaptureDateStats, links?: SheetsPlateLinkGrid): SharedSheetCapture {
   const tabs = sharedSheetTabs();
+  const report = (location: CaptureMismatchLocation) => { if (!stats?.mismatches) throw serialsMismatch(location); if (stats.mismatches.length < 500) stats.mismatches.push(location); };
   if (raw?.spreadsheetId !== spreadsheetId || meta?.spreadsheetId !== spreadsheetId) throw new Error('SHARED_SHEET_CAPTURE_WRONG_SPREADSHEET');
   if (meta.sheets?.some(x => sharedSheetUnavailableChannels.some(channel => channel.tab === x.properties?.title)))
     throw new Error('SHARED_SHEET_SCOPE_DRIFT');
@@ -177,7 +183,7 @@ export function captureFromBatchGet(spreadsheetId: string, raw: SheetsBatchGet, 
   if (!serials || !serialsAfter) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_REQUIRED');
   if (serials && (serials.spreadsheetId !== spreadsheetId || !Array.isArray(serials.valueRanges) ||
       serials.valueRanges.length !== raw.valueRanges.length || serials.valueRanges.some((r, i) => r?.range !== raw.valueRanges![i]?.range)))
-    throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+    report({ kind: 'RANGES' });
   if (serials && (!serialsAfter || !sameReads(serials, serialsAfter))) throw new Error('SHARED_SHEET_CAPTURE_CHANGED_DURING_READ');
   const cell = (v: unknown): SheetCell => v === null || v === undefined ? '' :
     typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ? v : (() => { throw new Error('SHARED_SHEET_CAPTURE_CELL_INVALID'); })();
@@ -186,7 +192,7 @@ export function captureFromBatchGet(spreadsheetId: string, raw: SheetsBatchGet, 
       const real = serials?.valueRanges?.[i]?.values ?? [];
       // 두 번 읽는 사이 줄이 지워지거나 정렬되면 다른 차의 날짜가 붙는다 — 줄 수·회사명·차량번호가 같고, 바꾸는 날짜가
       // 보이는 값(08-12 · 20-07-03)과 맞을 때만 쓴다. 하나라도 다르면 멈춘다(fail closed).
-      if (serials && real.length !== (range.values ?? []).length) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+      if (serials && real.length !== (range.values ?? []).length) report({ kind: 'ROW_COUNT', tab: tabs[i] });
       // 짝은 줄 위치(같은 범위·같은 줄 번호)로 짓는다 — 앞뒤 실제 값 조회가 같다는 것이 그 사이 줄 배치가 안 바뀌었음을
       // 보장하므로, 글자가 똑같은 줄(«미정» 둘 등)도 제 줄의 날짜를 받는다(연도를 잃지 않는다).
       const values = (range.values ?? []).map((row, r) => {
@@ -194,25 +200,25 @@ export function captureFromBatchGet(spreadsheetId: string, raw: SheetsBatchGet, 
         const out = Array.from({ length: WIDTH }, (_, c) => cell(row[c]));
         if (serials && r > 0) {
           const twin = real[r] ?? [];
-          for (const c of IDENTITY_COLUMNS) if (String(twin[c] ?? '').trim() !== String(row[c] ?? '').trim()) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+          for (const c of IDENTITY_COLUMNS) if (String(twin[c] ?? '').trim() !== String(row[c] ?? '').trim()) report({ kind: 'IDENTITY', tab: tabs[i], row: r + 1, column: sharedSheetHeaders[c] });
           // 날짜 말고 모든 칸이 두 조회에서 같은 값이어야 한다 — 글자는 글자 그대로, 숫자·참거짓은 보이는 값이 같은 실제 값을
           // 가리켜야 한다. 그래서 표시값 줄과 실제 값 줄이 같은 차의 같은 줄임을 줄마다 확인한다(되돌린 정렬도 잡는다).
           for (let c = 0; c < WIDTH; c++) {
             if (DATE_COLUMNS.includes(c)) continue;
             const v = twin[c], shownCell = String(row[c] ?? '');
             const same = typeof v === 'number' || typeof v === 'boolean' ? displayMatchesValue(shownCell, v) : String(v ?? '').trim() === shownCell.trim();
-            if (!same) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+            if (!same) report({ kind: typeof v === 'number' || typeof v === 'boolean' ? 'NUMBER_DISPLAY' : 'TEXT', tab: tabs[i], row: r + 1, column: sharedSheetHeaders[c] });
           }
           for (const c of DATE_COLUMNS) {
             // 글자로 적힌 날짜(«20-07» 등)는 원문 그대로 두되, 실제 값과 보이는 값이 같은 글자여야 한다.
             if (typeof twin[c] !== 'number') {
-              if (String(twin[c] ?? '').trim() !== String(row[c] ?? '').trim()) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+              if (String(twin[c] ?? '').trim() !== String(row[c] ?? '').trim()) report({ kind: 'DATE_TEXT', tab: tabs[i], row: r + 1, column: sharedSheetHeaders[c] });
               continue;
             }
             const iso = serialToIsoDate(twin[c]);
             // 숫자인데 날짜로 못 읽으면(범위 밖) 보이는 값으로 연도를 잃지 않게 멈춘다.
             if (!iso) throw new Error('SHARED_SHEET_CAPTURE_DATE_UNREADABLE');
-            if (!displayMatchesIso(String(row[c] ?? ''), iso)) throw new Error('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
+            if (!displayMatchesIso(String(row[c] ?? ''), iso)) report({ kind: 'DATE_DISPLAY', tab: tabs[i], row: r + 1, column: sharedSheetHeaders[c] });
             out[c] = iso;
             if (stats) stats.datesFromSerial++;
           }
