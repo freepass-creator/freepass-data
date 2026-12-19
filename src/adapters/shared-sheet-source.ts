@@ -24,6 +24,8 @@ export type SupplierEnteredRecord = { supplierCode: string; plate: string; sourc
   observedAt: string; values: Record<string, unknown> };
 export type SheetCorrection = { supplierCode: string; plate: string; at: string; column: string; before: SheetCell; after: SheetCell; source: string };
 /** Supplements match one row by «공급사 코드 + 차량번호» — the same identity as the row itself, never the plate alone. */
+/** 캡처 구조 검증이 걸린 항목(진단 전용, 시트 값 없음). */
+export type CaptureStructureFailure = { check: string; tab?: string; headerRowPresent?: boolean; extraColumns?: number; headerColumns?: Array<{ column: string; state: 'BLANK' | 'DIFFERENT' }> };
 function supplementByPlate<T extends { plate: string; supplierCode: string }>(items: T[] | undefined, unique: boolean, fail: () => never): Map<string, T[]> {
   const out = new Map<string, T[]>();
   if (items === undefined) return out;
@@ -73,14 +75,19 @@ export function sharedSheetCaptureDigest(capture: SharedSheetCapture) {
 /** Local JSON only: no Sheet API, inferred company, prices or hidden-tab fallback. */
 export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
   const c = input as SharedSheetCapture;
-  const fail = (): never => { throw new Error('INVALID_SHARED_SHEET_CAPTURE'); };
-  if (!c || c.schema !== 'shared-sheet-capture/v1' || typeof c.spreadsheetId !== 'string' || !c.spreadsheetId.trim() ||
-      c.layoutVersion !== spec.layoutVersion || !timestamp(c.readTime) || !Array.isArray(c.tabs) ||
-      (!c.revision && !c.digest) || (c.revision !== undefined && (typeof c.revision !== 'string' || !c.revision.trim()))) fail();
+  // 메시지는 그대로(재시도 정규식·분류가 이 글자에 의존). 어느 검증 항목이 걸렸는지는 error.structure 에만 싣는다 — 시트 값은 싣지 않는다(탭 이름·검증 항목·머리글 열 이름뿐).
+  const fail = (check = 'UNSPECIFIED', detail: Omit<CaptureStructureFailure, 'check'> = {}): never => { throw Object.assign(new Error('INVALID_SHARED_SHEET_CAPTURE'), { structure: { check, ...detail } as CaptureStructureFailure }); };
+  if (!c || c.schema !== 'shared-sheet-capture/v1') fail('SCHEMA');
+  if (typeof c.spreadsheetId !== 'string' || !c.spreadsheetId.trim()) fail('SPREADSHEET_ID');
+  if (c.layoutVersion !== spec.layoutVersion) fail('LAYOUT_VERSION');
+  if (!timestamp(c.readTime)) fail('READ_TIME');
+  if (!Array.isArray(c.tabs)) fail('TABS_NOT_ARRAY');
+  if ((!c.revision && !c.digest) || (c.revision !== undefined && (typeof c.revision !== 'string' || !c.revision.trim()))) fail('REVISION_OR_DIGEST');
   const digest = sharedSheetCaptureDigest(c);
-  if (c.digest !== undefined && c.digest !== digest) fail();
+  if (c.digest !== undefined && c.digest !== digest) fail('DIGEST');
   const titles = [...new Set(sharedSheetChannels.map(x => x.tab))];
-  if (c.tabs.length !== titles.length || new Set(c.tabs.map(t => t.title)).size !== titles.length) fail();
+  if (c.tabs.length !== titles.length) fail('TAB_COUNT');
+  if (new Set(c.tabs.map(t => t.title)).size !== titles.length) fail('TAB_TITLES_NOT_UNIQUE');
   const sourceId = `shared-sheet:${stableDigest(c.spreadsheetId).slice(0, 24)}`;
   // One bad row must not stop the rest from being preserved: shape errors and duplicate identities are quarantined
   // per row (RAW kept under a position key, normalization HOLDs it). Only capture-level defects reject the batch.
@@ -88,10 +95,18 @@ export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
     identity: string | null; quarantine: string | null; plateKey: string };
   const rows: Row[] = [];
   for (const tab of c.tabs) {
-    if (!titles.includes(tab.title) || !timestamp(tab.readTime) || Date.parse(tab.readTime) < Date.parse(c.readTime) ||
-        Date.parse(tab.readTime) - Date.parse(c.readTime) > 30 * 60 * 1000 || tab.complete !== true ||
-        !Array.isArray(tab.values) || !Number.isSafeInteger(tab.rowCount) || tab.rowCount !== tab.values.length ||
-        stableDigest(tab.values[0]) !== stableDigest(sharedSheetHeaders)) fail();
+    if (!titles.includes(tab.title)) fail('TAB_TITLE_UNKNOWN');
+    if (!timestamp(tab.readTime)) fail('TAB_READ_TIME', { tab: tab.title });
+    if (Date.parse(tab.readTime) < Date.parse(c.readTime) || Date.parse(tab.readTime) - Date.parse(c.readTime) > 30 * 60 * 1000) fail('TAB_READ_TIME_WINDOW', { tab: tab.title });
+    if (tab.complete !== true) fail('TAB_INCOMPLETE', { tab: tab.title });
+    if (!Array.isArray(tab.values)) fail('TAB_VALUES_NOT_ARRAY', { tab: tab.title });
+    if (!Number.isSafeInteger(tab.rowCount) || tab.rowCount !== tab.values.length) fail('TAB_ROW_COUNT', { tab: tab.title });
+    if (stableDigest(tab.values[0]) !== stableDigest(sharedSheetHeaders)) {
+      // 머리글 줄이 계약과 다르다: 어느 열(계약상 머리글 이름)이 비었거나 달라졌는지만 알린다. 시트에 적힌 글자는 싣지 않는다.
+      const head = Array.isArray(tab.values[0]) ? tab.values[0] as unknown[] : null;
+      fail('HEADER', { tab: tab.title, headerRowPresent: head !== null, ...(head ? { headerColumns: sharedSheetHeaders.flatMap((h, i) => String(head[i] ?? '').trim() === h ? [] : [{ column: h, state: String(head[i] ?? '').trim() === '' ? 'BLANK' : 'DIFFERENT' }]),
+        extraColumns: Math.max(0, head.length - sharedSheetHeaders.length) } : {}) });
+    }
     for (let index = 1; index < tab.values.length; index++) {
       const raw = tab.values[index];
       const values: unknown[] = Array.isArray(raw) ? raw : [raw];
@@ -113,10 +128,10 @@ export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
   const suppliersByPlate = new Map<string, Set<string>>();
   for (const r of rows) if (r.plateKey && r.supplierCode) (suppliersByPlate.get(r.plateKey) ?? suppliersByPlate.set(r.plateKey, new Set()).get(r.plateKey)!).add(r.supplierCode);
   for (const s of c.supplierEntered ?? []) if (!timestamp(s?.observedAt) || !['ERP5_PRODUCTS_SOURCE_TEXT', 'SHEET_BACKUP'].includes(s?.source) ||
-    typeof s.sourceRef !== 'string' || !s.values || typeof s.values !== 'object' || Array.isArray(s.values)) fail();
+    typeof s.sourceRef !== 'string' || !s.values || typeof s.values !== 'object' || Array.isArray(s.values)) fail('SUPPLIER_ENTERED');
   const cell = (v: unknown) => v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
   for (const x of c.corrections ?? []) if (!timestamp(x?.at) || typeof x.column !== 'string' || !x.column || typeof x.source !== 'string' ||
-    !('before' in x) || !('after' in x) || !cell(x.before) || !cell(x.after)) fail();
+    !('before' in x) || !('after' in x) || !cell(x.before) || !cell(x.after)) fail('CORRECTIONS');
   const entered = supplementByPlate(c.supplierEntered, true, fail);
   const corrections = supplementByPlate(c.corrections, false, fail);
   const records: SourceIntakeBatch['records'] = rows.map(r => {
@@ -136,7 +151,7 @@ export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
         ...(rowKey && entered.has(rowKey) ? { supplierEntered: entered.get(rowKey)![0] } : {}),
         ...(rowKey && corrections.has(rowKey) ? { corrections: corrections.get(rowKey) } : {}) } };
   });
-  if (Math.min(...c.tabs.map(t => Date.parse(t.readTime))) !== Date.parse(c.readTime)) fail();
+  if (Math.min(...c.tabs.map(t => Date.parse(t.readTime))) !== Date.parse(c.readTime)) fail('MIN_TAB_READ_TIME');
   return { laneId: 'PRODUCT_VEHICLE', source: { sourceId, kind: 'GOOGLE_SHEET', displayName: 'Shared supplier input',
       expectedFreshnessSeconds: 1800 }, observedAt: c.readTime, sourceRevision: c.revision ?? digest, checksum: digest,
     // Complete within the explicitly configured input scope, partial against supplier registration.
