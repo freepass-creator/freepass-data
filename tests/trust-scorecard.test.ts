@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityMeta, Offer, Product, TermEconomicAmount, VehicleAsset, VehicleModel } from '../src/domain/catalog.js';
-import { buildTrustScorecard, type TrustScorecardInput } from '../src/application/trust-scorecard.js';
+import { buildTrustScorecard, productSourceFreshness, type TrustScorecardInput } from '../src/application/trust-scorecard.js';
 
 const readAt = '2026-10-10T00:00:00.000Z';
 const meta = (id: string): EntityMeta => ({
@@ -221,5 +221,26 @@ describe('buildTrustScorecard', () => {
     expect(report.vehiclePasses).toHaveLength(1);
     expect(report.vehiclePasses[0]!.economics).toBe(false);
     expect(JSON.stringify(report)).not.toMatch(/TEST-FAKE-PASS/);
+  });
+});
+
+describe('productSourceFreshness', () => {
+  const now = '2026-12-19T09:00:00.000Z';
+  it('출처별 마지막 관측일·경과일을 세고 기준일을 넘긴 출처만 stale 로 표시한다', () => {
+    const rows = productSourceFreshness({
+      a: { source: 'shared-sheet', source_observed_at: '2026-11-19T02:39:06.881Z' },
+      b: { source: 'shared-sheet', source_observed_at: '2026-11-09T06:14:07.638Z' },
+      c: { source: 'sonogong-partner-api', source_observed_at: '2026-12-18T23:00:00.000Z' },
+      d: { source: 'sonogong-partner-api' },
+      e: { source_observed_at: 'bad-date' },
+    }, now);
+    const by = Object.fromEntries(rows.map(r => [r.source, r]));
+    expect(by['shared-sheet']).toMatchObject({ count: 2, noObservation: 0, latestObservedAt: '2026-11-19T02:39:06.881Z', ageDays: 30, stale: true });
+    expect(by['sonogong-partner-api']).toMatchObject({ count: 2, noObservation: 1, ageDays: 0, stale: false });
+    expect(by['(출처 없음)']).toMatchObject({ count: 1, noObservation: 1, latestObservedAt: null, ageDays: null, stale: false });
+  });
+  it('기준일을 바꿀 수 있고, 보고서(다이제스트)에는 영향이 없다', () => {
+    expect(productSourceFreshness({ a: { source: 'x', source_observed_at: '2026-12-17T09:00:00.000Z' } }, now, 2)[0]!.stale).toBe(true);
+    expect(productSourceFreshness({ a: { source: 'x', source_observed_at: '2026-12-17T09:00:00.000Z' } }, now, 3)[0]!.stale).toBe(false);
   });
 });

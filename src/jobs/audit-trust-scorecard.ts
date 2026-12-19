@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildTrustScorecard, type TrustScorecardInput } from '../application/trust-scorecard.js';
+import { buildTrustScorecard, productSourceFreshness, type TrustScorecardInput } from '../application/trust-scorecard.js';
 import { createFirestoreCatalogCompatibilityReader, isPublicIancarPhotoProduct, withCompatibilityDepositEvidence } from '../infra/erp5-compat-catalog-reader.js';
 import { writePrivateArtifact } from './ingest-shared-sheet-canonical.js';
 
@@ -39,6 +39,10 @@ export async function auditTrustScorecardJob(deps: AuditTrustScorecardDeps) {
     },
     digest: report.digest,
   }));
+  // 출처별 마지막 관측 신선도 — 보고서와 별개 한 줄(기존 출력·다이제스트 불변). 3일 넘은 출처는 경고로 올린다.
+  const sourceFreshness = productSourceFreshness(input.legacyProducts, report.readAt);
+  console.log(JSON.stringify({ schema: 'freepass-data.product-source-freshness/v1', readAt: report.readAt, sources: sourceFreshness }));
+  for (const row of sourceFreshness.filter((r) => r.stale)) console.log(`::warning::PRODUCT_SOURCE_STALE source=${row.source} ageDays=${row.ageDays} count=${row.count}`);
 }
 
 export async function main() {
