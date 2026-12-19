@@ -236,12 +236,12 @@ test('vehicle master CLI: latest disabled policy refuses regeneration',()=>{
 const fixture=()=>({capturedAt:new Date(now).toISOString(),binding:{spreadsheetId:'test',summarySheetId:1,guideSheetId:2,suppliers:shared.map((r,i)=>({sheetId:3+tabTitles.indexOf(r.tab),title:r.tab,code:r.code}))},sheetInventory:[1,2,...tabTitles.map((_,i)=>3+i)].map(sheetId=>({sheetId})),spreadsheet:{spreadsheetId:'test',sheets:[sheet(1,'종합',inputSpec.summaryHeaders),sheet(2,'관리안내',['안내']),...tabTitles.map((title,i)=>sheet(3+i,title,inputSpec.inputHeaders))]}});
 const policyFixture=()=>{const f=fixture(),d=sheet(3,'웰릭스',legacy.inputHeaders);const h=legacy.inputHeaders,values=h.map(()=>({}));values[h.indexOf('차량번호')]={userEnteredValue:{stringValue:'TEST-1'}};values[h.indexOf('정책코드')]={userEnteredValue:{stringValue:'POL-01'}};d.data[0].rowData.push({values});return {runId:'test-run',capturedAt:f.capturedAt,suppliers:[{sheetId:3,sourceId:'source',sourceTab:'policy'}],destinations:[d],captures:[{sourceId:'source',sourceTab:'policy',complete:true,rows:[{values:['정책코드','추가주행 금액','정비'].map(stringValue=>({userEnteredValue:{stringValue}}))},{values:['POL-01','대여료의 10%','연2회오일'].map(stringValue=>({userEnteredValue:{stringValue}}))}]}]};};
 
-test('2026-10-04-no-account layout: 영업자 보기 — 어떤 차인지 → 대여료 → 부가 정보, then 40 one-fact policy columns',()=>{
-  assert.equal(inputSpec.layoutVersion,'2026-10-04-no-account');
-  const v=inputSpec.vehicleHeaders;assert.equal(v.length,34);assert.equal(inputSpec.policyHeaders.length,40);
-  assert.deepEqual(v.slice(0,15),['회사명','입고일자','차량상태','상품구분','차량번호','제조사','모델','세부모델','세부트림','외부색상','내부색상','연식','주행거리','배기량','연료']);
-  assert.deepEqual(v.slice(15,24),['단기보증','1개월','6개월','12개월','장기보증','24개월','36개월','48개월','60개월']);
-  assert.deepEqual(v.slice(24),['차명 원문','옵션 원문','차량가격','인승','차종크기','차종구분','구동방식','배터리용량','원산지','최초등록일']);
+test('2026-11-19-screening-first layout: 영업자 보기 — 심사방식 → 어떤 차인지 → 대여료 → 부가 정보, then 39 one-fact policy columns',()=>{
+  assert.equal(inputSpec.layoutVersion,'2026-11-19-screening-first');
+  const v=inputSpec.vehicleHeaders;assert.equal(v.length,35);assert.equal(inputSpec.policyHeaders.length,39);
+  assert.deepEqual(v.slice(0,16),['회사명','입고일자','차량상태','심사방식','상품구분','차량번호','제조사','모델','세부모델','세부트림','외부색상','내부색상','연식','주행거리','배기량','연료']);
+  assert.deepEqual(v.slice(16,25),['단기보증','1개월','6개월','12개월','장기보증','24개월','36개월','48개월','60개월']);
+  assert.deepEqual(v.slice(25),['차명 원문','옵션 원문','차량가격','인승','차종크기','차종구분','구동방식','배터리용량','원산지','최초등록일']);
   for(const gone of ['배차상태','사진링크','기타기간①','기타기간②','기타기간③','정책코드','점검사항'])assert.ok(!inputSpec.inputHeaders.includes(gone),gone);
   assert.deepEqual(inputSpec.inputHeaders,[...v,...inputSpec.policyHeaders]);assert.deepEqual(inputSpec.summaryHeaders,inputSpec.inputHeaders);assert.equal(new Set(inputSpec.inputHeaders).size,inputSpec.inputHeaders.length);
   assert.equal(inputSpec.policyHeaders[0],'예외사항');assert.ok(!inputSpec.policyHeaders.includes('계좌번호'));for(const h of inputSpec.policyHeaders)assert.ok(!h.includes('/')||h==='선불/후불',h);
@@ -397,9 +397,10 @@ const accountFixture=()=>{const f=fixture(),headers=inputSpec.legacyLayouts['202
 test('account removal: preserves legacy, current 74-column canon and all remaining column order',()=>{
   const old=inputSpec.legacyLayouts['2026-10-03-sales'];
   assert.equal(inputSpec.inputHeaders.length,74);
-  assert.deepEqual(inputSpec.inputHeaders,old.inputHeaders.filter(h=>h!=='계좌번호'));
+  const noAccount=inputSpec.legacyLayouts['2026-10-04-no-account'];   // 2026-11-19 이후 현행은 심사방식 이동판, 계좌번호 제거 직후 양식은 이력으로 보존
+  assert.deepEqual(noAccount.inputHeaders,old.inputHeaders.filter(h=>h!=='계좌번호'));
   assert.deepEqual(inputSpec.summaryHeaders,inputSpec.inputHeaders);
-  assert.equal(old.inputHeaders.length,inputSpec.inputHeaders.length+1);
+  assert.equal(old.inputHeaders.length,inputSpec.inputHeaders.length+1);assert.equal(noAccount.inputHeaders.length,74);
   for(const h of inputSpec.inputHeaders)assert.ok(inputSpec.valueFormats[h],h);
   for(const value of [inputSpec.valueFormats,inputSpec.columnWidths,inputSpec.dropdowns])assert.ok(!Object.hasOwn(value,'계좌번호'));
   for(const value of [inputSpec.policyHeaders,inputSpec.leftAlignHeaders,...Object.values(inputSpec.dropdownPolicy).filter(Array.isArray)])assert.ok(!value.includes('계좌번호'));
@@ -414,7 +415,7 @@ test('account removal: header-only capture needs no photo scan, deletes columns 
     assert.deepEqual(mine.map(r=>Object.keys(r)[0]),['deleteDimension','updateCells']);
     assert.deepEqual(mine[0].deleteDimension.range,{sheetId:sup.sheetId,dimension:'COLUMNS',startIndex:old.indexOf('계좌번호'),endIndex:old.indexOf('계좌번호')+1});
     assert.equal(mine[1].updateCells.start.rowIndex,0);assert.equal(mine[1].updateCells.rows.length,1);
-    assert.deepEqual(mine[1].updateCells.rows[0].values.map(v=>v.userEnteredValue.stringValue),inputSpec.inputHeaders);
+    assert.deepEqual(mine[1].updateCells.rows[0].values.map(v=>v.userEnteredValue.stringValue),inputSpec.legacyLayouts[p.to].inputHeaders);
   }
   const sum=p.requests.filter(r=>{const b=Object.values(r)[0];return (b.range??b.start)?.sheetId===1;});
   assert.equal(sum.length,3);assert.match(sum[0].updateCells.rows[1].values[0].userEnteredValue.formulaValue,/'웰릭스'!A2:BV1000/);
@@ -426,7 +427,7 @@ test('account removal: header-only capture needs no photo scan, deletes columns 
   assert.throws(()=>planLayoutChange(f,{...inputSpec,layoutChange:{...inputSpec.layoutChange,linkPlateFrom:'사진링크'}},now),/HOLD/);
 });
 test('layout removal without links: multiple removed columns are deleted right to left',()=>{
-  const spec=structuredClone(inputSpec);spec.layoutChange.remove=['상품구분','계좌번호','비고'];
+  const spec=structuredClone(inputSpec);spec.layoutChange.remove=['상품구분','계좌번호','비고'];spec.layoutChange.to=spec.layoutVersion;
   spec.inputHeaders=spec.legacyLayouts[spec.layoutChange.from].inputHeaders.filter(h=>!spec.layoutChange.remove.includes(h));spec.summaryHeaders=[...spec.inputHeaders];
   const p=planLayoutChange(accountFixture(),spec,now),old=spec.legacyLayouts[spec.layoutChange.from].inputHeaders;
   const indices=p.requests.filter(r=>r.deleteDimension?.range.sheetId===3).map(r=>r.deleteDimension.range.startIndex);

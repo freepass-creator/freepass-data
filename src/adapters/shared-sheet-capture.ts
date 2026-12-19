@@ -263,7 +263,7 @@ export function supplierEnteredFromErp5(capture: Erp5SourceCapture): SupplierEnt
 export function withSupplements(capture: SharedSheetCapture, supplierEntered: SupplierEnteredRecord[], corrections: SheetCorrection[]): SharedSheetCapture {
   const rowKeys = new Set(capture.tabs.flatMap(t => t.values.slice(1).map(r => {
     const code = sharedSheetChannelOf(t.title, r[0])?.code;
-    return code && isAssignedPlate(r[4]) ? `${code}|${plateIdentityKey(r[4])}` : '';
+    return code && isAssignedPlate(r[PLATE_COLUMN]) ? `${code}|${plateIdentityKey(r[PLATE_COLUMN])}` : '';
   })).filter(Boolean));
   // Validate before matching: a supplement without supplier code/plate is an error, not something to drop silently.
   for (const x of [...supplierEntered, ...corrections])

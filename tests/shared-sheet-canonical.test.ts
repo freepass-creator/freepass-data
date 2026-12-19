@@ -63,7 +63,7 @@ function row(company: string, overrides: Record<string, SheetCell> = {}) {
 }
 function capture(overrides: Record<string, SheetCell> = {}, company = '웰릭스'): SharedSheetCapture {
   const channel = sharedSheetChannels.find(x => x.companyName === company)!;
-  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-10-04-no-account',
+  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-11-19-screening-first',
     readTime: time, vehicleMasterSnapshot: masterSnapshot(), revision: 'synthetic-revision-1', tabs: [...new Set(sharedSheetChannels.map(x => x.tab))].map(title => {
       const values: SheetCell[][] = [[...sharedSheetHeaders], ...(title === channel.tab ? [row(company, overrides)] : [])];
       return { title, readTime: time, complete: true, rowCount: values.length, values };
