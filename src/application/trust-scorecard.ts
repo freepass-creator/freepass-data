@@ -303,3 +303,28 @@ export function buildTrustScorecard(
   const publicMetric = ({ id, name, ratio, basis, readAt }: TrustScorecardMetric) => ({ id, name, ratio, basis, readAt });
   return { report, publicSummary: { schema: 'freepass-data.trust-scorecard-summary/v1', readAt: input.readAt, summary: publicMetric(summary), metrics: metrics.map(publicMetric), digest } };
 }
+
+/**
+ * 출처별 «마지막 관측 신선도»(대표 2026-12-19 14줄 점검 — 일일 박제가 꺼진 채 «성공» 표시만 남아 shared-sheet 줄이 11-19 에 얼어 있어도 아무도 몰랐다).
+ * 보고서·다이제스트에는 넣지 않는다(기존 출력 불변). 점검 작업이 한 줄로 따로 찍고, 기준일을 넘긴 출처는 경고로 올린다.
+ * 관측 시각이 없는 줄(none)은 최신 계산에서 뺀다 — 그 줄 수는 noObservation 으로 따로 센다.
+ */
+export type ProductSourceFreshness = { source: string; count: number; noObservation: number; latestObservedAt: string | null; ageDays: number | null; stale: boolean };
+export function productSourceFreshness(legacyProducts: Record<string, TrustScorecardLegacyProduct>, readAt: string, staleDays = 3): ProductSourceFreshness[] {
+  const readMs = Date.parse(readAt);
+  const groups = new Map<string, { count: number; noObservation: number; latestMs: number | null }>();
+  for (const product of Object.values(legacyProducts)) {
+    const source = typeof product.source === 'string' && product.source.trim() ? product.source.trim() : '(출처 없음)';
+    const group = groups.get(source) ?? { count: 0, noObservation: 0, latestMs: null };
+    const raw = product.source_observed_at;
+    const ms = typeof raw === 'string' ? Date.parse(raw) : NaN;
+    group.count += 1;
+    if (Number.isFinite(ms)) group.latestMs = group.latestMs === null ? ms : Math.max(group.latestMs, ms);
+    else group.noObservation += 1;
+    groups.set(source, group);
+  }
+  return [...groups.entries()].map(([source, g]) => {
+    const ageDays = g.latestMs !== null && Number.isFinite(readMs) ? Math.max(0, Math.floor((readMs - g.latestMs) / 86_400_000)) : null;
+    return { source, count: g.count, noObservation: g.noObservation, latestObservedAt: g.latestMs === null ? null : new Date(g.latestMs).toISOString(), ageDays, stale: ageDays !== null && ageDays >= staleDays };
+  }).sort((a, b) => a.source.localeCompare(b.source));
+}
