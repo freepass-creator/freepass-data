@@ -25,7 +25,7 @@ export type SupplierEnteredRecord = { supplierCode: string; plate: string; sourc
 export type SheetCorrection = { supplierCode: string; plate: string; at: string; column: string; before: SheetCell; after: SheetCell; source: string };
 /** Supplements match one row by «공급사 코드 + 차량번호» — the same identity as the row itself, never the plate alone. */
 /** 캡처 구조 검증이 걸린 항목(진단 전용, 시트 값 없음). */
-export type CaptureStructureFailure = { check: string; tab?: string; headerRowPresent?: boolean; extraColumns?: number; headerColumns?: Array<{ column: string; state: 'BLANK' | 'DIFFERENT' }> };
+export type CaptureStructureFailure = { check: string; tab?: string; headerRowPresent?: boolean; extraColumns?: number; headerColumns?: Array<{ column: string; position: number; state: 'BLANK' | 'DIFFERENT' }> };
 function supplementByPlate<T extends { plate: string; supplierCode: string }>(items: T[] | undefined, unique: boolean, fail: () => never): Map<string, T[]> {
   const out = new Map<string, T[]>();
   if (items === undefined) return out;
@@ -102,7 +102,7 @@ export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
     if (stableDigest(tab.values[0]) !== stableDigest(sharedSheetHeaders)) {
       // 머리글 줄이 계약과 다르다: 어느 열(계약상 머리글 이름)이 비었거나 달라졌는지만 알린다. 시트에 적힌 글자는 싣지 않는다.
       const head = Array.isArray(tab.values[0]) ? tab.values[0] as unknown[] : null;
-      fail('HEADER', { tab: tab.title, headerRowPresent: head !== null, ...(head ? { headerColumns: sharedSheetHeaders.flatMap((h, i) => String(head[i] ?? '').trim() === h ? [] : [{ column: h, state: String(head[i] ?? '').trim() === '' ? 'BLANK' : 'DIFFERENT' }]),
+      fail('HEADER', { tab: tab.title, headerRowPresent: head !== null, ...(head ? { headerColumns: sharedSheetHeaders.flatMap((h, i) => String(head[i] ?? '').trim() === h ? [] : [{ column: h, position: i + 1, state: String(head[i] ?? '').trim() === '' ? 'BLANK' : 'DIFFERENT' }]),
         extraColumns: Math.max(0, head.length - sharedSheetHeaders.length) } : {}) });
     }
     for (let index = 1; index < tab.values.length; index++) {
