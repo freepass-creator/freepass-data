@@ -224,10 +224,7 @@ export function createSourceCycleRuntime(env: NodeJS.ProcessEnv = process.env, f
   const control = fileCycleControl(directory, async (source, state, plan) => {
     await appendFile(join(directory, 'heartbeats.jsonl'), JSON.stringify({ source, ...state,
       sourceCount: plan?.sourceCount ?? null, digest: plan ? stableDigest(plan) : null }) + '\n', { mode: 0o600 });
-  }, { takeOverDeadLocks: env.SOURCE_CYCLE_UNATTENDED === '1' && env.SOURCE_CYCLE_TAKEOVER !== '0',
-  // F05 원천 줄 관측 잠금은 F05 5분 실행기(작업 스케줄러가 한 번에 한 인스턴스)만 잡는 단독 이름이라 TAKEOVER=0 이어도 이 이름만은 죽은 pid 잠금을 인계한다
-  // (12-14 재부팅으로 남은 잠금이 5일간 매 회차 DEAD_LOCK_HELD 로 지나간 사고). 살아 있는 pid·최근 잠금은 기존대로 인계하지 않는다.
-  takeOverNames: env.SOURCE_CYCLE_UNATTENDED === '1' && env.SOURCE_CYCLE_F05_SOURCE_ROWS === '1' ? ['F05_SOURCE_ROWS'] : [] });   // 인계자는 «전체 정시 예약» 하나: 수동 실행·단독 원천 예약(-Source)은 보류+알림만
+  }, { takeOverDeadLocks: env.SOURCE_CYCLE_UNATTENDED === '1' && env.SOURCE_CYCLE_TAKEOVER !== '0' });   // 인계자는 «전체 정시 예약» 하나: 수동 실행·단독 원천 예약(-Source)은 보류+알림만
   // ERP4 수집(쓰기) 단계의 마지막 성공 시각(SOURCE_CYCLE_ERP4_REPO=owner/repo 일 때만). 한 회차 안에서 두 원천이 같은 조회를 공유한다.
   const erp4Repo = env.SOURCE_CYCLE_ERP4_REPO && /^[\w.-]+\/[\w.-]+$/.test(env.SOURCE_CYCLE_ERP4_REPO) ? env.SOURCE_CYCLE_ERP4_REPO : null;
   let evidenceCache: { at: number; value: Promise<string | null> } | null = null;

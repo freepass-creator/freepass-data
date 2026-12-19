@@ -13,6 +13,9 @@ const processAlive = (pid: number) => {
  * 강제 종료된 회차의 잠금이 남아 원천이 매 회차 «중복 회차 생략» 으로만 지나가던 사고(2026-10-13 RP030)를 막는다. 살아 있거나 판단할 수 없으면
  * (pid 재사용·읽기 실패·최근 잠금) 인계하지 않는다. 남의 잠금을 지우지 않고 증거를 남기며 한 이름으로 옮긴다. */
 export const STALE_LOCK_MS = 10 * 60_000;
+/** 단독 소유 잠금 이름: 한 실행기(작업 스케줄러가 한 번에 한 인스턴스)만 잡는 이름이라 인계 경쟁자가 없다. 일반 인계(TAKEOVER)가 꺼진 단독 예약이어도 이 이름만은 죽은 pid·10분 넘은 잠금을 인계한다.
+ * F05_SOURCE_ROWS = F05 5분 실행기(FreePass-F05-Realtime)의 원천 줄 관측 잠금 — 12-14 재부팅으로 남은 잠금이 TAKEOVER=0 설정 때문에 5일간 매 회차 «보류+알림»으로만 지나갔다. 살아 있는 pid·최근 잠금은 기존대로 인계하지 않는다. */
+export const SOLE_OWNER_LOCKS: readonly string[] = ['F05_SOURCE_ROWS'];
 async function takeOverDeadLock(path: string, note?: (reason: string) => Promise<void>): Promise<boolean> {
   // 파일 시스템만으로 «검사 후 이동» 을 원자적으로 만들 수 없다(Codex 독립 검토가 비원자 구간을 계속 지적). 그래서 경쟁 자체를 없앤다:
   // 인계는 무인 예약 회차(SOURCE_CYCLE_UNATTENDED=1, 작업 스케줄러가 한 번에 한 인스턴스만 실행) 하나만 하고, 수동 실행은 죽은 잠금을 만나면
@@ -92,7 +95,7 @@ async function sweepStaleTemps(directory: string, base: string): Promise<void> {
 /** Crash-safe local runner state. Lock is exclusive-create. A lock whose owner process is gone and old enough is taken over
  * (evidence file kept); every other existing lock leaves HOLD until an operator confirms. Never unlink a live owner's lock. */
 export function fileCycleControl(directory: string, heartbeat: CycleControl['heartbeat'],
-  options: { takeOverDeadLocks?: boolean; /** 이 이름의 잠금만은 인계 권한이 있다(단독 소유 이름 — 예: F05_SOURCE_ROWS 는 F05 5분 실행기 하나만 잡는다). */ takeOverNames?: readonly string[] } = {}): CycleControl {
+  options: { takeOverDeadLocks?: boolean } = {}): CycleControl {
   const file = (source: string, suffix: string) => join(directory, `${stableDigest(source)}.${suffix}`);
   return {
     async acquire(source) {
@@ -106,7 +109,7 @@ export function fileCycleControl(directory: string, heartbeat: CycleControl['hea
       };
       await sweepStaleTemps(directory, path.split(/[\\/]/).at(-1)!);
       if (!(await tryCreate())) {
-        if (!options.takeOverDeadLocks && !options.takeOverNames?.includes(source)) {
+        if (!options.takeOverDeadLocks && !SOLE_OWNER_LOCKS.includes(source)) {
           // 수동 실행: 죽은 잠금은 인계하지 않는다. 사람이 볼 수 있게 알림만 남기고 보류한다.
           if (await deadLockPresent(path, code => note(`LOCK_IO_ERROR:${code}`))) await note('DEAD_LOCK_HELD');
           return null;
