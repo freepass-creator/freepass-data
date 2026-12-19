@@ -92,7 +92,7 @@ async function sweepStaleTemps(directory: string, base: string): Promise<void> {
 /** Crash-safe local runner state. Lock is exclusive-create. A lock whose owner process is gone and old enough is taken over
  * (evidence file kept); every other existing lock leaves HOLD until an operator confirms. Never unlink a live owner's lock. */
 export function fileCycleControl(directory: string, heartbeat: CycleControl['heartbeat'],
-  options: { takeOverDeadLocks?: boolean } = {}): CycleControl {
+  options: { takeOverDeadLocks?: boolean; /** 이 이름의 잠금만은 인계 권한이 있다(단독 소유 이름 — 예: F05_SOURCE_ROWS 는 F05 5분 실행기 하나만 잡는다). */ takeOverNames?: readonly string[] } = {}): CycleControl {
   const file = (source: string, suffix: string) => join(directory, `${stableDigest(source)}.${suffix}`);
   return {
     async acquire(source) {
@@ -106,7 +106,7 @@ export function fileCycleControl(directory: string, heartbeat: CycleControl['hea
       };
       await sweepStaleTemps(directory, path.split(/[\\/]/).at(-1)!);
       if (!(await tryCreate())) {
-        if (!options.takeOverDeadLocks) {
+        if (!options.takeOverDeadLocks && !options.takeOverNames?.includes(source)) {
           // 수동 실행: 죽은 잠금은 인계하지 않는다. 사람이 볼 수 있게 알림만 남기고 보류한다.
           if (await deadLockPresent(path, code => note(`LOCK_IO_ERROR:${code}`))) await note('DEAD_LOCK_HELD');
           return null;

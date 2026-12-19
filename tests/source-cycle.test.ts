@@ -881,6 +881,26 @@ describe('죽은 프로세스의 잠금 인계 (강제 종료로 RP030 이 «중
     expect((await readdir(dir)).includes(path.split(/[\\/]/).at(-1)!)).toBe(true);   // 잠금은 그대로
     expect(await readFile(join(dir, 'alerts.jsonl'), 'utf8')).toContain('DEAD_LOCK_HELD');
   });
+  it('takeOverNames: only the named lock is taken over when general takeover is off (TAKEOVER=0 single-source runner); other names still hold with an alert', async () => {
+    const pid = deadPid(), { dir, path } = await lockFor({ token: 'dead', pid }, STALE_LOCK_MS + 60_000);
+    const named = fileCycleControl(dir, async () => {}, { takeOverNames: ['SRC'] });
+    const release = await named.acquire('SRC');
+    expect(release).not.toBeNull();
+    expect((await readdir(dir)).some(n => n.includes(`.lock.dead-pid-${pid}-`))).toBe(true);
+    await release!();
+    const other = await lockFor({ token: 'dead', pid: deadPid() }, STALE_LOCK_MS + 60_000);
+    const unnamed = fileCycleControl(other.dir, async () => {}, { takeOverNames: ['ANOTHER'] });
+    expect(await unnamed.acquire('SRC')).toBeNull();
+    expect((await readdir(other.dir)).includes(other.path.split(/[\\/]/).at(-1)!)).toBe(true);
+    expect(await readFile(join(other.dir, 'alerts.jsonl'), 'utf8')).toContain('DEAD_LOCK_HELD');
+    void path;
+  });
+  it('takeOverNames never takes a recent lock or a live owner', async () => {
+    const recent = await lockFor({ token: 'x', pid: deadPid() }, 30_000);
+    expect(await fileCycleControl(recent.dir, async () => {}, { takeOverNames: ['SRC'] }).acquire('SRC')).toBeNull();
+    const live = await lockFor({ token: 'x', pid: process.pid }, STALE_LOCK_MS + 60_000);
+    expect(await fileCycleControl(live.dir, async () => {}, { takeOverNames: ['SRC'] }).acquire('SRC')).toBeNull();
+  });
   it('the scheduled run also takes over an empty or unreadable old lock (crash before/while writing owner info), never a recent one', async () => {
     expect(await (await lockFor('', 30_000)).ctrl.acquire('SRC')).toBeNull();                         // 최근 빈 잠금
     for (const owner of ['', '{"token":"partial"', { token: 'x' }] as unknown[]) {
