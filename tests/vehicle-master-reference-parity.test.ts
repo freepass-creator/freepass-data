@@ -81,4 +81,24 @@ describe('vehicle master reference naming parity', () => {
       severity: 'HOLD',
     }));
   });
+  it('2027년식이 2022~2026 세대로 정리돼 있으면 확인 필요로 올리고, 맞는 세대가 하나면 제안한다(읽기 전용)', () => {
+    const masterRows = [
+      { id: 'sp2', maker: '기아', model: '셀토스', subModel: '더 뉴 셀토스 SP2', generationCode: 'SP2', yearStart: '2022', yearEnd: '2026' },
+      { id: 'sp3', maker: '기아', model: '셀토스', subModel: '셀토스 SP3', generationCode: 'SP3', yearStart: '2026', yearEnd: '현재' },
+    ];
+    const productRows = [
+      { id: 'a', plateNumber: '00가0001', maker: '기아', model: '셀토스', subModel: '더 뉴 셀토스 SP2', modelYear: 2027 },
+      { id: 'b', plateNumber: '00가0002', maker: '기아', model: '셀토스', subModel: '더 뉴 셀토스 SP2', modelYear: '2026' },
+      { id: 'c', plateNumber: '00가0003', maker: '기아', model: '셀토스', subModel: '더 뉴 셀토스 SP2' },
+      { id: 'd', plateNumber: '00가0004', maker: '기아', model: '셀토스', subModel: '셀토스 SP3', modelYear: 2027 },
+    ];
+    const report = auditVehicleNameReferenceParity({ referenceRows: [], masterRows, productRows });
+    expect(report.issues).toEqual([expect.objectContaining({
+      entityId: '00가0001', code: 'PRODUCT_MODEL_YEAR_OUTSIDE_GENERATION', severity: 'HOLD',
+      expectedSubModels: ['셀토스 SP3'], suggestedSubModel: '셀토스 SP3', relatedMasterId: 'sp2',
+    })]);
+    // 연식을 안 주면 기존 출력과 같다(점검 대상 아님)
+    const without = auditVehicleNameReferenceParity({ referenceRows: [], masterRows, productRows: productRows.map(({ modelYear: _y, ...row }) => row) });
+    expect(without.status).toBe('PASS');
+  });
 });
