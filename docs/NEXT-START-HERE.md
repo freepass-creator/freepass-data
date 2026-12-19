@@ -1,5 +1,14 @@
 # FreePass Data — NEXT START HERE
 
+## 2026-12-19 PC1 공유 시트 머리글 정의를 11-19 심사방식 열 이동에 맞춤 (11-19부터 캡처 전부 거절되던 원인)
+
+- 증상: F05 원천 줄 관측 15곳이 11-19 04:44Z부터 `SHARED_SHEET_CAPTURE_SERIALS_MISMATCH` 로 정지. 진단(#855 `--diagnose-mismatch`) 실행에서 칸 불일치 줄 대신 `INVALID_SHARED_SHEET_CAPTURE`(캡처 끝 구조 검증, shared-sheet-source.ts 머리글 지문 대조)가 먼저 나와 원인이 드러남(PC3 읽기 12-19).
+- 원인: 시트는 대표 11-19 결정(결정 장부 «F05 입력시트 공급사 탭에 심사방식 열을 상품구분 바로 앞에 둔다»)대로 «심사»(36열)→«심사방식»(4열)로 바뀌었는데 `contracts/supplier-input-sheet-spec.v1.json` 의 `inputHeaders` 가 옛 순서였다(4~36열 33칸이 한 칸씩 어긋남, 37열 이후 같음, 12개 탭 동일).
+- 변경: 규격 `layoutVersion` → `2026-11-19-screening-first`(74칸 그대로), `inputHeaders`·`summaryHeaders`·`vehicleHeaders`(35)·`policyHeaders`(39)에서 심사 칸 이동·개명, `columnWidths`·`valueFormats`·`dropdowns`·`dropdownPolicy.freeText`·`uiOwnership` 의 «심사» 키 → «심사방식»(값 목록은 그대로), 이전 양식은 `legacyLayouts["2026-10-04-no-account"]` 로 보존, 변경 기록 `screeningMove`.
+- 코드: 차량번호 열을 `r[4]`/`values[4]` 로 박은 곳 2개(`buildSharedSheetBatch` 의 번호판 읽기, `withSupplements`)를 머리글 이름으로 바꿈 — 안 바꾸면 모든 행이 한 칸 밀려 상품구분을 번호판으로 읽는다. `sheet-blank-fill.ts` 의 `심사: screening_criteria` 매핑 키를 «심사방식»으로(안 바꾸면 모든 탭이 머리글 누락으로 건너뛰어짐). 이미 이름 기반인 곳(차량번호 링크 읽기 열, 카톡 소스 접수, 엔진)은 그대로 새 열 위치를 따라감.
+- 시험: 열 번호·열 글자·layoutVersion 을 박은 시험을 머리글 이름 기반으로 바꿈. vitest 전체 4706 통과(2건 실패: 기존부터 dist 없음으로 실패하는 1건, 부하 때만 나는 불안정 1건 — 단독 실행은 통과), 노드 시험 통과.
+- 남은 것(보류): ① 라이브 시트 «종합» 탭·서식·목록 칸은 읽지 않았다(summaryHeaders 는 입력 양식과 같게 둠). ② 시트에 배포된 차종 연쇄 드롭다운 스크립트(`shared-sheet-cascade-runtime.gs`)는 설정에 시작 열 6(F)이 박혀 있어 새 위치 7(G)로 다시 만들어 올리기 전까지 «머리글이 바뀌었다»로 멈춰 있을 수 있다(`build-shared-sheet-cascade.mjs` 로 재생성, 시트 쪽 반영은 대표 허용 대상). ③ 심사방식 목록은 이전 «신용조회·협의» 그대로 — 대표 11-19 표기 «무심사·소득확인·중신용» 과 다름, 별도 결정 대기. ④ PC3 운영 폴더(10-23 코드)에는 이 규격 파일 한 개와 위 소스 3개 교체가 필요(허용 묶음).
+
 ## 2026-10-28 PC3 원천 자리표시자 «-»·«—»·«미정» = 원천에 없음 (아이언 연료 빈칸)
 
 - `SOURCE_PLACEHOLDER_TEXT`(domain/source-spec-validation) 하나: 아이카 시트 해석·`masterFuelFallback`·색 형식(ext/int_color)이 같이 쓴다. 자리표시자는 마스터 연료 보완을 막지 않고 색으로 채우지 않는다. 인승·구동·배기량 마스터 보완(`masterSpecFallback`)은 종전대로(«미정» = 있음).

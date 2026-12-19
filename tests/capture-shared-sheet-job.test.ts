@@ -18,7 +18,7 @@ const { main } = await import('../src/jobs/capture-shared-sheet.js');
 const ID = 'synthetic_spreadsheet_id_0001', ROWS = 1000;
 const META = () => ({ spreadsheetId: ID, sheets: sharedSheetTabs().map(title => ({ properties: { title, gridProperties: { rowCount: ROWS } } })) });
 const ch = sharedSheetChannels[0]!, at = (h: string) => sharedSheetHeaders.indexOf(h);
-const row = (date: unknown) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = ch.companyName; r[4] = '12가3456'; r[at('입고일자')] = date; return r; };
+const row = (date: unknown) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = ch.companyName; r[sharedSheetHeaders.indexOf('차량번호')] = '12가3456'; r[at('입고일자')] = date; return r; };
 const batch = (date: unknown) => ({ spreadsheetId: ID, valueRanges: sharedSheetTabs().map(t => ({ range: `'${t}'!A1:BV${ROWS}`, values: [[...sharedSheetHeaders], ...(t === ch.tab ? [row(date)] : [])] })) });
 let dir = '';
 const fresh = async () => { dir = await mkdtemp(join(tmpdir(), 'capture-job-')); return join(dir, 'capture.json'); };

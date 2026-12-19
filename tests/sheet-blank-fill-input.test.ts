@@ -11,9 +11,11 @@ const plate = '11가1111';
 const policyCode = 'POL-VIRTUAL';
 const fresh = () => new Date().toISOString();
 const emptyRow = (): Array<string | number | null> => headers.map(() => null);
-const plateCol = 4;
-const makerCol = 5;
-const modelCol = 6;
+// 열 번호·열 글자는 머리글 이름으로 구한다 — 시트에 열이 끼어들면(2026-11-19 심사방식) 박아 둔 번호는 한 칸씩 밀린다.
+const plateCol = headers.indexOf('차량번호');
+const makerCol = headers.indexOf('제조사');
+const modelCol = headers.indexOf('모델');
+const colLetter = (header: string) => { const i = headers.indexOf(header); return (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26)); };
 const policy = (fields: Record<string, unknown> = {}, writerFields = Object.keys(fields)) => ({
   ...fields,
   field_evidence: Object.fromEntries(writerFields.map((field) => [field, { writer: 'policy-corrector' }])),
@@ -54,7 +56,7 @@ describe('sheet blank fill input adapter', () => {
     const input = raw();
     input.tabs[tab]!.formulaRows[0]![makerCol] = '=A1';
     const result = planSheetBlankFill(buildSheetBlankFillInput(input));
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!F2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('제조사')}2`)).toBe(false);
     expect(report(result).skippedCounts.FORMULA_CELL).toBe(1);
   });
 
@@ -63,15 +65,15 @@ describe('sheet blank fill input adapter', () => {
     input.tabs[tab]!.valueRows[0]![makerCol] = '기아';
     input.tabs[tab]!.valueRows[0]![modelCol] = null;
     const result = planSheetBlankFill(buildSheetBlankFillInput(input));
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!F2`)).toBe(false);
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!G2`)).toBe(true);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('제조사')}2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('모델')}2`)).toBe(true);
     expect(report(result).differences).toHaveLength(1);
   });
 
   it('does not fill unconfirmed products', () => {
     const input = raw({ products: { [plate]: { 확정: false, 검수상태: '확인필요', maker: '현대' } } });
     const result = planSheetBlankFill(buildSheetBlankFillInput(input));
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!F2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('제조사')}2`)).toBe(false);
     expect(report(result).skippedCounts.NOT_CONFIRMED).toBeGreaterThan(0);
   });
 
@@ -80,7 +82,7 @@ describe('sheet blank fill input adapter', () => {
     const built = buildSheetBlankFillInput(input);
     expect(built.vehicles[plate]!.confirmed).toBe(false);
     const result = planSheetBlankFill(built);
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!F2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('제조사')}2`)).toBe(false);
     expect(report(result).skippedCounts.NOT_CONFIRMED).toBeGreaterThan(0);
   });
 
@@ -100,16 +102,16 @@ describe('sheet blank fill input adapter', () => {
     const built = buildSheetBlankFillInput(input);
     expect(built.policyLinks).toEqual({});
     const result = planSheetBlankFill(built);
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!AL2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('기본연령')}2`)).toBe(false);
     expect(report(result).skippedCounts.NO_POLICY_LINK).toBeGreaterThan(0);
   });
 
   it('fills policy fields only with policy-corrector evidence', () => {
     const ok = planSheetBlankFill(buildSheetBlankFillInput(raw()));
-    expect(fills(ok).some((cell) => rangeOf(cell) === `${tab}!AL2`)).toBe(true);
+    expect(fills(ok).some((cell) => rangeOf(cell) === `${tab}!${colLetter('기본연령')}2`)).toBe(true);
     const input = raw({ policies: { [policyCode]: policy({ basic_driver_age: '만 26세 이상' }, []) } });
     const blocked = planSheetBlankFill(buildSheetBlankFillInput(input));
-    expect(fills(blocked).some((cell) => rangeOf(cell) === `${tab}!AL2`)).toBe(false);
+    expect(fills(blocked).some((cell) => rangeOf(cell) === `${tab}!${colLetter('기본연령')}2`)).toBe(false);
     expect(report(blocked).skippedCounts.POLICY_NOT_CORRECTED).toBeGreaterThan(0);
   });
 
@@ -117,13 +119,13 @@ describe('sheet blank fill input adapter', () => {
     const input = raw();
     input.products[plate]!.engine_cc = '1,598';
     const result = planSheetBlankFill(buildSheetBlankFillInput(input));
-    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!N2`)).toBe(false);
+    expect(fills(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('배기량')}2`)).toBe(false);
     expect(report(result).skippedCounts.INVALID_NUMBER).toBeGreaterThan(0);
   });
 
   it('emits planner row-confirm entries for filled rows', () => {
     const result = planSheetBlankFill(buildSheetBlankFillInput(raw()));
-    expect(lineChecks(result).some((cell) => rangeOf(cell) === `${tab}!E2` && valueOf(cell) === plate)).toBe(true);
+    expect(lineChecks(result).some((cell) => rangeOf(cell) === `${tab}!${colLetter('차량번호')}2` && valueOf(cell) === plate)).toBe(true);
   });
 });
 

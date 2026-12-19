@@ -41,7 +41,7 @@ const VEHICLE_FIELDS: Record<string, string> = {
 const NUMBER_HEADERS = new Set(['연식', '배기량', '인승']);
 const POLICY_FIELDS: Record<string, string> = {
   기본연령: 'basic_driver_age', 면허기간: 'license_period', 연주행: 'annual_mileage', '1만km+': 'mileage_upcharge_per_10000km',
-  분납: 'deposit_installment', 보험료: 'insurance_included', 심사: 'screening_criteria', 보증금카드: 'deposit_card_payment',
+  분납: 'deposit_installment', 보험료: 'insurance_included', 심사방식: 'screening_criteria', 보증금카드: 'deposit_card_payment',
   대인한도: 'injury_compensation_limit', 대인면책: 'injury_deductible', 대물한도: 'property_compensation_limit', 대물면책: 'property_deductible',
   자차한도: 'own_damage_compensation', 자차수리비: 'own_damage_repair_ratio', 자손한도: 'self_body_accident', 자손면책: 'self_body_deductible',
   무보험한도: 'uninsured_damage', 무보험면책: 'uninsured_deductible', 추가운전인원: 'additional_driver_allowance_count',

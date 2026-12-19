@@ -33,7 +33,7 @@ function fakeCommands(initial: SourceProductRecord[] = []) {
 function capture(rows: Array<Record<string, SheetCell>>, uid = true): SharedSheetCapture {
   const channel = sharedSheetChannels[0]!;
   const headers = [...sharedSheetHeaders, ...(uid ? ['UID'] : [])];
-  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-10-04-no-account', readTime: time,
+  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-11-19-screening-first', readTime: time,
     revision: 'synthetic', tabs: [...new Set(sharedSheetChannels.map(c => c.tab))].map(title => {
       const values = [headers, ...(title === channel.tab ? rows.map(r => headers.map(h => ({ 회사명: channel.companyName,
         차량번호: '신차', 차량상태: '출고가능', 상품구분: '중고렌트', '12개월': 500000, 단기보증: '무보증', 장기보증: '무보증',

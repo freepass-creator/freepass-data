@@ -66,7 +66,7 @@ test('bundle exact-binds the existing 15 physical supplier tabs; no external-fil
   const titles=[...new Set(inputSpec.supplierChannels.sharedInputSheet.map(s=>s.tab))];
   const meta={spreadsheetId:'book',sheets:[...titles.map((title,i)=>({properties:{title,sheetId:i+1,gridProperties:{rowCount:1000}}})),{properties:{title:'차종연쇄',sheetId:92}}]};
   const data={maker:'기아',model:'K3',sub_model:'K3 BD'},body={readAt:new Date().toISOString(),masters:[{id:'m',data}],trims:[{id:'t',data:{...data,master_id:'m',trim:'스탠다드'}}]};meta.vehicleMasterSnapshot={source:'freepasserp5/vehicle_master+vehicle_trim_master',complete:true,...body,digest:createHash('sha256').update(JSON.stringify(body)).digest('hex')};
-  const b=buildCascadeBundle(meta,inputSpec);assert.equal(b.config.suppliers.length,15);assert.equal(b.config.firstColumn,6);
+  const b=buildCascadeBundle(meta,inputSpec);assert.equal(b.config.suppliers.length,15);assert.equal(b.config.firstColumn,inputSpec.inputHeaders.indexOf('제조사')+1);assert.equal(b.config.firstColumn,7);
   assert.deepEqual(JSON.parse(b.files[0].source).oauthScopes,['https://www.googleapis.com/auth/spreadsheets.currentonly']);
   assert.throws(()=>buildCascadeBundle({...meta,sheets:meta.sheets.slice(1)},inputSpec),/supplier tab missing/);
   const now=Date.now(),input={master:meta.vehicleMasterSnapshot,capturedAt:new Date(now).toISOString(),metadata:meta,headers:b.config.headers,lookupSheetId:92,lookupRows:b.lookupRows,rows:[{tab:titles[0],sheetId:1,row:2,values:['기아','K3','K3 BD','스탠다드']}]};

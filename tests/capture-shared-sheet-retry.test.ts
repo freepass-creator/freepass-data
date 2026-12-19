@@ -18,7 +18,7 @@ const { main } = await import('../src/jobs/capture-shared-sheet.js');
 const ID = 'synthetic_spreadsheet_id_0001', ROWS = 1000;
 const META = () => ({ spreadsheetId: ID, sheets: sharedSheetTabs().map(title => ({ properties: { title, gridProperties: { rowCount: ROWS } } })) });
 const ch = sharedSheetChannels[0]!, at = (h: string) => sharedSheetHeaders.indexOf(h);
-const row = (date: unknown) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = ch.companyName; r[4] = '12가3456'; r[at('입고일자')] = date; return r; };
+const row = (date: unknown) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = ch.companyName; r[sharedSheetHeaders.indexOf('차량번호')] = '12가3456'; r[at('입고일자')] = date; return r; };
 const batch = (date: unknown) => ({ spreadsheetId: ID, valueRanges: sharedSheetTabs().map(t => ({ range: `'${t}'!A1:BV${ROWS}`, values: [[...sharedSheetHeaders], ...(t === ch.tab ? [row(date)] : [])] })) });
 let dir = '';
 afterEach(async () => { vi.useRealTimers(); reads.length = 0; if (dir) await rm(dir, { recursive: true, force: true }); dir = ''; });

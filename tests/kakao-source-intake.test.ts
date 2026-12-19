@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { prepareKakaoBundle, bytesSha256, type KakaoBundle } from '../src/adapters/kakao-source-intake.js';
 import { planKakaoIntake, ingestKakaoBundle, assertPrivateDrive, applyKakaoPhotoPlan } from '../src/application/kakao-source-intake.js';
+import { sharedSheetHeaders } from '../src/adapters/shared-sheet-source.js';
 import { MemorySourceStore } from '../src/infra/source-memory-store.js';
 import { FirestoreSourceStore } from '../src/infra/source-firestore-store.js';
 import { prepareRawSourceBatch, ingestRawSourceBatch } from '../src/application/ingest-raw-source.js';
@@ -67,7 +68,7 @@ describe('Kakao queue, sheet plan and observed source tendencies', () => {
     return { headers, capturedAt: now(), now: now(),
       product: { ...products[0]!, data: { ...products[0]!.data, car_number: 'synthetic-row-identity', photo_link: 'https://drive.google.com/file/d/fake-photo/view' } },
       row: { supplierCode: 'FAKE_SUPPLIER', supplierVehicleId: 'FAKE-VEHICLE-A', range: 'fixture!BV2',
-        identityRange: 'fixture!E2', identityValue: 'synthetic-row-identity', value: '', formula: false, metadataComplete: true, hasLink: false } };
+        identityRange: `fixture!${String.fromCharCode(65 + sharedSheetHeaders.indexOf('차량번호'))}2`, identityValue: 'synthetic-row-identity', value: '', formula: false, metadataComplete: true, hasLink: false } };
   };
   it('uses the current remarks column, returns the existing blank-fill shape and no writer', () => {
     const input = sheetInput(); const plan = planKakaoSheetPhoto(input);
@@ -90,7 +91,7 @@ describe('Kakao queue, sheet plan and observed source tendencies', () => {
   it('holds absent column, wrong column/row/product binding and future captures', () => {
     const input = sheetInput();
     for (const patch of [{ headers: ['차량번호'] }, { capturedAt: '2099-01-01T00:00:00Z' },
-      { row: { ...input.row, range: 'fixture!BU2' } }, { row: { ...input.row, identityRange: 'fixture!E3' } },
+      { row: { ...input.row, range: 'fixture!BU2' } }, { row: { ...input.row, identityRange: `fixture!${String.fromCharCode(65 + sharedSheetHeaders.indexOf('차량번호'))}3` } },
       { row: { ...input.row, identityRange: 'fixture!D2' } },
       { row: { ...input.row, supplierCode: 'ANOTHER' } }, { row: { ...input.row, identityValue: 'ANOTHER' } }]) {
       expect(planKakaoSheetPhoto({ ...input, ...patch }).바꿀칸).toEqual([]);

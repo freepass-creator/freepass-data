@@ -335,7 +335,7 @@ describe('Firestore REST runtime offline', () => {
 
 function sheet(rows: Array<Record<string, SheetCell>>) {
   const channel = sharedSheetChannels[0]!, headers = [...sharedSheetHeaders, 'UID'];
-  const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-10-04-no-account',
+  const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-11-19-screening-first',
     readTime: time, revision: 'synthetic', tabs: [...new Set(sharedSheetChannels.map(c => c.tab))].map(title => {
       const values = [headers, ...(title === channel.tab ? rows.map(row => headers.map(h => ({ 회사명: channel.companyName,
         차량번호: '00가1001', 차량상태: '출고가능', 상품구분: '중고렌트', '12개월': 500000, 단기보증: '무보증', 장기보증: '무보증',
@@ -570,7 +570,7 @@ describe('native mappings and UID', () => {
     const headers = [...sharedSheetHeaders, 'UID'];
     const row = headers.map(h => ({ 회사명: '경진렌트', 차량번호: '00가3003', 차량상태: '출고가능', 상품구분: '중고렌트', '12개월': 100,
       단기보증: '무보증', 장기보증: '무보증', 연주행: '20000km', '차명 원문': '합성' } as Record<string, SheetCell>)[h] ?? '');
-    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-10-04-no-account',
+    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-11-19-screening-first',
       readTime: time, revision: 'synthetic', tabs: [...new Set(sharedSheetChannels.map(c => c.tab))].map(title => {
         const values = [headers, ...(title === ch.tab ? [row] : [])];
         return { title, readTime: time, complete: true, rowCount: values.length, values };

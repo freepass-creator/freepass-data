@@ -46,6 +46,8 @@ export function assertCurrentSharedSheetSource(id: string | undefined) {
       `shared-sheet:${stableDigest(id).slice(0, 24)}` !== binding.sourceId) throw new Error('SHARED_SHEET_SOURCE_BINDING_MISMATCH');
 }
 export const sharedSheetHeaders: readonly string[] = spec.inputHeaders;
+/** 차량번호 칸의 열 번호 — 머리글 이름으로 정한다(열 번호를 박아 두면 시트에 열이 끼어들 때 한 칸씩 밀려 다른 값을 번호판으로 읽는다. 2026-11-19 심사방식 열 사건). */
+export const SHARED_SHEET_PLATE_INDEX = spec.inputHeaders.indexOf('차량번호');
 /** Registration is retained even when an input tab is absent. Absence is never a sold-out signal. */
 export const sharedSheetRegisteredChannels = spec.supplierChannels.sharedInputSheet;
 const registeredTabs = [...new Set(sharedSheetRegisteredChannels.map(x => x.tab))].sort();
@@ -100,7 +102,7 @@ export function buildSharedSheetBatch(input: unknown): SourceIntakeBatch {
       const supplier = sharedSheetChannelOf(tab.title, company);
       // Placeholders such as 「신차」 are not vehicle identities: keep RAW by position and let normalization HOLD the row.
       // A readable plate counts for cross-supplier checks even on a malformed row; identity still needs a valid row.
-      const plate = isAssignedPlate(values[4]) ? plateIdentityKey(values[4]) : '';
+      const plate = isAssignedPlate(values[SHARED_SHEET_PLATE_INDEX]) ? plateIdentityKey(values[SHARED_SHEET_PLATE_INDEX]) : '';
       rows.push({ tab, index, values, supplierCode: supplier?.code ?? null,
         identity: supplier && plate && shapeOk ? stableDigest([supplier.code, plate]) : null, quarantine: shapeOk ? null : 'ROW_SHAPE_INVALID', plateKey: plate });
     }
