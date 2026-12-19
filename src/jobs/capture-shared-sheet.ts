@@ -50,10 +50,18 @@ export async function main(args = process.argv.slice(2)) {
   if (get('--diagnose-mismatch') === '1') {
     if (!id || args.some(a => a === '--out' || a === '--from-batchget')) throw new Error('DIAGNOSE_MISMATCH_READS_ONLY_ONLINE');
     const found: CaptureMismatchLocation[] = [];
-    await captureSharedSheetReadOnly(id, { datesFromSerial: 0, mismatches: found });
+    // 칸 불일치를 다 모은 뒤에도 캡처 구조 검증(머리글·탭 수·줄 수 등)이 따로 걸릴 수 있다 — 실제 운영 읽기는 칸 불일치에서 먼저 멈춰 이 단계에 닿지 않았다.
+    // 그래서 구조 검증이 던진 오류도 잡아, 어느 탭·어느 검증 항목인지(시트 값 없이)를 같이 출력한다.
+    let structure: unknown = null, failure: string | null = null;
+    try { await captureSharedSheetReadOnly(id, { datesFromSerial: 0, mismatches: found }); }
+    catch (e) {
+      failure = e instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/.test(e.message) ? e.message : 'UNKNOWN';
+      structure = (e as { structure?: unknown }).structure ?? null;
+      process.exitCode = 1;
+    }
     const byKind: Record<string, number> = {};
     for (const m of found) byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
-    console.log(JSON.stringify({ schema: 'freepass-data.shared-sheet-capture-mismatch-diagnosis/v1', mismatchCount: found.length, capped: found.length >= 500, byKind,
+    console.log(JSON.stringify({ schema: 'freepass-data.shared-sheet-capture-mismatch-diagnosis/v1', mismatchCount: found.length, capped: found.length >= 500, byKind, failure, structure,
       cells: found.map(m => ({ kind: m.kind, tab: m.tab ?? null, row: m.row ?? null, column: m.column ?? null })) }));
     return;
   }

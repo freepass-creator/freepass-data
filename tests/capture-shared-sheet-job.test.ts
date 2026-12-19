@@ -60,6 +60,20 @@ describe('capture-shared-sheet job: no output unless every check passes', () => 
     expect(JSON.stringify(out)).not.toContain('2021');
     await expect(main(['--spreadsheet', ID, '--diagnose-mismatch', '1', '--out', '/x'])).rejects.toThrow('DIAGNOSE_MISMATCH_READS_ONLY_ONLINE');
   });
+  it('diagnose: a structure failure (changed header) is reported with tab, check name and header column (no sheet text), together with the cell mismatches', async () => {
+    const withYear = (b: ReturnType<typeof batch>, year: unknown) => { const r = b.valueRanges.find(x => x.values.length > 1)!.values[1]!; r[at('연식')] = year; return b; };
+    const shown = withYear(batch('08-12'), '2021');
+    shown.valueRanges[0]!.values[0]![at('연식')] = '비밀바뀐머리글';   // 시트에 적힌 글자는 출력되면 안 된다
+    reads.push(withYear(batch(46246), 2020), shown, withYear(batch(46246), 2020));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await main(['--spreadsheet', ID, '--diagnose-mismatch', '1']);
+    const out = JSON.parse(String(log.mock.calls.at(-1)?.[0]));
+    log.mockRestore(); process.exitCode = 0;
+    expect(out.failure).toBe('INVALID_SHARED_SHEET_CAPTURE');
+    expect(out.structure).toMatchObject({ check: 'HEADER', tab: sharedSheetTabs()[0], headerColumns: [{ column: '연식', state: 'DIFFERENT' }] });
+    expect(out.mismatchCount).toBe(1);
+    expect(JSON.stringify(out)).not.toContain('비밀바뀐머리글');
+  });
   it('online: a number cell whose display disagrees with its real value (both serial reads equal) stops after retries and writes nothing', async () => {
     vi.useFakeTimers();
     const out = await fresh();
