@@ -45,9 +45,10 @@ describe('shared sheet capture reader', () => {
     expect(buildSharedSheetBatch(c).records).toHaveLength(1);
   });
 
+  const plateRow = (plate: string) => { const r: string[] = Array.from({ length: sharedSheetHeaders.length }, () => ''); r[0] = sharedSheetChannels[0]!.companyName; r[sharedSheetHeaders.indexOf('차량번호')] = plate; return r; };
   it('placeholder plates (신차) are not identities: repeated rows are kept and held, not rejected as duplicates', () => {
     const ch = sharedSheetChannels[0]!;
-    const c = captureFromBatchGet(ID, batch({ [ch.tab]: [[ch.companyName, '', '', '', '신차'], [ch.companyName, '', '', '', '신차']] }), T);
+    const c = captureFromBatchGet(ID, batch({ [ch.tab]: [plateRow('신차'), plateRow('신차')] }), T);
     const p = prepareRawSourceBatch(buildSharedSheetBatch(c));
     const issues = p.rawRecords.map(r => normalizeSharedSheet(r)).map(x => x.record.candidate.issues);
     expect(issues).toHaveLength(2);
@@ -55,7 +56,7 @@ describe('shared sheet capture reader', () => {
     const normalized = p.rawRecords.map(r => normalizeSharedSheet(r));
     expect(normalized.every(x => x.record.candidate.carNumber === undefined)).toBe(true);
     expect(normalized.every(x => x.record.status === 'REJECTED')).toBe(true);
-    expect(p.rawRecords.every(r => (r.payload.values as unknown[])[4] === '신차')).toBe(true);
+    expect(p.rawRecords.every(r => (r.payload.values as unknown[])[sharedSheetHeaders.indexOf('차량번호')] === '신차')).toBe(true);
     expect(new Set(p.rawRecords.map(r => r.sourceRecordId)).size).toBe(2);
   });
 
@@ -117,7 +118,7 @@ describe('shared sheet capture reader', () => {
   it('preserves a successful blank rent cell without fabricating a zero-priced period', () => {
     const ch = sharedSheetChannels[0]!;
     const row = Array(sharedSheetHeaders.length).fill('');
-    row[0] = ch.companyName; row[4] = '12가3456';
+    row[0] = ch.companyName; row[sharedSheetHeaders.indexOf('차량번호')] = '12가3456';
     row[sharedSheetHeaders.indexOf('단기보증')] = '';
     row[sharedSheetHeaders.indexOf('12개월')] = '';
     row[sharedSheetHeaders.indexOf('24개월')] = '100';
@@ -137,7 +138,7 @@ describe('shared sheet capture reader', () => {
 describe('shared sheet capture keeps the year of date cells', () => {
   it('uses the real serial value of 입고일자·최초등록일 as YYYY-MM-DD; text dates and other columns stay as displayed', () => {
     const ch = sharedSheetChannels[0]!, H = sharedSheetHeaders, at = (h: string) => H.indexOf(h);
-    const shown = Array.from({ length: H.length }, () => '' as unknown); shown[0] = ch.companyName; shown[4] = '12가3456';
+    const shown = Array.from({ length: H.length }, () => '' as unknown); shown[0] = ch.companyName; shown[sharedSheetHeaders.indexOf('차량번호')] = '12가3456';
     shown[at('입고일자')] = '08-12'; shown[at('최초등록일')] = '20-07'; shown[at('연식')] = '2021';
     const real = [...shown]; real[at('입고일자')] = 46246; real[at('최초등록일')] = '20-07'; real[at('연식')] = 2021;
     const shownBatch = batch({ [ch.tab]: [shown] }), realBatch = batch({ [ch.tab]: [real] });
@@ -156,7 +157,7 @@ describe('shared sheet capture keeps the year of date cells', () => {
     // 두 번 읽는 사이 바뀐 시트: 줄 수가 다르거나, 같은 자리에 다른 차가 오거나, 날짜가 보이는 값과 다르면 멈춘다.
     const extraRow = batch({ [ch.tab]: [real, real] });
     expect(() => rawCapture(ID, shownBatch, META(), T, extraRow, extraRow)).toThrow('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
-    const otherCar = [...real]; otherCar[4] = '34나5678';
+    const otherCar = [...real]; otherCar[sharedSheetHeaders.indexOf('차량번호')] = '34나5678';
     expect(() => rawCapture(ID, shownBatch, META(), T, batch({ [ch.tab]: [otherCar] }), batch({ [ch.tab]: [otherCar] }))).toThrow('SHARED_SHEET_CAPTURE_SERIALS_MISMATCH');
     // 원인 칸 위치(탭·줄·열 머리글·종류)가 에러 속성으로 따라온다 — 메시지는 그대로, 시트 값은 없다.
     const where = (fn: () => unknown) => { try { fn(); } catch (e) { return (e as { location?: unknown; message: string }); } return null; };
@@ -217,7 +218,7 @@ describe('shared sheet capture keeps the year of date cells', () => {
   });
   it('stops when anything changed between the serial reads before and after the displayed read, and counts what it did', () => {
     const ch = sharedSheetChannels[0]!, H = sharedSheetHeaders, at = (h: string) => H.indexOf(h);
-    const shown = Array.from({ length: H.length }, () => '' as unknown); shown[0] = ch.companyName; shown[4] = '12가3456';
+    const shown = Array.from({ length: H.length }, () => '' as unknown); shown[0] = ch.companyName; shown[sharedSheetHeaders.indexOf('차량번호')] = '12가3456';
     shown[at('입고일자')] = '08-12'; shown[at('연식')] = '2021';
     const real = [...shown]; real[at('입고일자')] = 46246; real[at('연식')] = 2021;
     const S = batch({ [ch.tab]: [shown] }), R = batch({ [ch.tab]: [real] });

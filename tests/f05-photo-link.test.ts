@@ -59,15 +59,15 @@ describe('차량번호 칸 링크 판정(폴더만·한 칸 한 링크·같은 �
 describe('15분 수집: 차량번호 칸 링크 읽기', () => {
   const SID = 'synthetic_spreadsheet_id_0001', ROWS = 1000;
   const meta = { spreadsheetId: SID, sheets: sharedSheetTabs().map(title => ({ properties: { title, gridProperties: { rowCount: ROWS } } })) };
-  const row = (plate: string) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = channel.companyName; r[4] = plate; return r; };
+  const row = (plate: string) => { const r = Array.from({ length: sharedSheetHeaders.length }, () => '' as unknown); r[0] = channel.companyName; r[sharedSheetHeaders.indexOf('차량번호')] = plate; return r; };
   const batch = { spreadsheetId: SID, valueRanges: sharedSheetTabs().map(t => ({ range: `'${t}'!A1:BV${ROWS}`,
     values: [[...sharedSheetHeaders], ...(t === channel.tab ? [row('12가3456'), row('12가3457')] : [])] })) };
   const grid = (cells: Array<Record<string, unknown>>): SheetsPlateLinkGrid => ({ spreadsheetId: SID, sheets: sharedSheetTabs().map(title => ({ properties: { title },
-    data: [{ startColumn: 4, rowData: [{ values: [{ formattedValue: '차량번호' }] }, ...(title === channel.tab ? cells.map(c => ({ values: [c] })) : [])] }] })) });
+    data: [{ startColumn: sharedSheetHeaders.indexOf('차량번호'), rowData: [{ values: [{ formattedValue: '차량번호' }] }, ...(title === channel.tab ? cells.map(c => ({ values: [c] })) : [])] }] })) });
   const capture = (links?: SheetsPlateLinkGrid, stats = { datesFromSerial: 0 }) => captureFromBatchGet(SID, batch, meta, time, batch, structuredClone(batch), stats, links);
 
   it('reads only the plate column with a minimal field mask', () => {
-    expect(sharedSheetPlateLinkRanges()).toEqual(sharedSheetTabs().map(t => `'${t.replace(/'/g, "''")}'!E1:E`));
+    expect(sharedSheetPlateLinkRanges()).toEqual(sharedSheetTabs().map(t => `'${t.replace(/'/g, "''")}'!${String.fromCharCode(65 + sharedSheetHeaders.indexOf('차량번호'))}1:${String.fromCharCode(65 + sharedSheetHeaders.indexOf('차량번호'))}`));
     expect(SHEETS_PLATE_LINK_FIELDS).toContain('rowData(values(formattedValue,hyperlink,');
     expect(SHEETS_PLATE_LINK_FIELDS).not.toMatch(/userEnteredValue|effectiveValue|note|dataValidation/);
   });
@@ -95,7 +95,7 @@ describe('15분 수집: 차량번호 칸 링크 읽기', () => {
 describe('엔진 레코드: raw.sheet_photo_link', () => {
   function sheet(plates: string[], plateLinks: SharedSheetCapture['plateLinks']) {
     const headers = [...sharedSheetHeaders, 'UID'];
-    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-10-04-no-account',
+    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-11-19-screening-first',
       readTime: time, revision: 'synthetic', ...(plateLinks ? { plateLinks } : {}), tabs: sharedSheetTabs().map(title => {
         const values = [headers, ...(title === channel.tab ? plates.map(plate => headers.map(h => ({ 회사명: channel.companyName,
           차량번호: plate, 차량상태: '출고가능', 상품구분: '중고렌트', '12개월': 500000, 단기보증: '무보증', 장기보증: '무보증',

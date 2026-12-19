@@ -22,7 +22,7 @@ function sheet(plates: string[], readTime = T): SharedSheetCapture {
   const ch = sharedSheetChannels.find(x => x.companyName === '웰릭스')!;
   const row = (plate: string) => sharedSheetHeaders.map(h => ({ 회사명: '웰릭스', 차량번호: plate, 차량상태: '출고가능', 상품구분: '중고렌트',
     제조사: '시험제조사', 모델: '시험모델', 세부모델: '시험세부모델', 세부트림: '시험트림', '12개월': 404 } as Record<string, string | number>)[h] ?? '');
-  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-10-04-no-account', readTime, revision: `r-${readTime}`,
+  return { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-11-19-screening-first', readTime, revision: `r-${readTime}`,
     tabs: [...new Set(sharedSheetChannels.map(x => x.tab))].map(title => {
       const values = [[...sharedSheetHeaders], ...(title === ch.tab ? plates.map(row) : [])];
       return { title, readTime, complete: true as const, rowCount: values.length, values };
@@ -43,7 +43,7 @@ describe('layer ② supplier-entered values and correction history', () => {
        { supplierCode: 'RP013', plate: 'TEST-FAKE-999', source: 'SHEET_BACKUP', sourceRef: 'backup', observedAt: T, values: {} }],
       [{ supplierCode: 'RP013', plate: 'TEST-FAKE-002', at: T, column: '세부트림', before: 'ECH 아이코닉', after: '아이코닉', source: '기준 한 장' }]);
     const batch = buildSharedSheetBatch(sealed);
-    const by = new Map(batch.records.map(r => [(r.payload.values as unknown[])[4], r]));
+    const by = new Map(batch.records.map(r => [(r.payload.values as unknown[])[sharedSheetHeaders.indexOf('차량번호')], r]));
     expect(by.get('TEST-FAKE-001')!.payload.supplierEntered).toMatchObject({ values: { 차명: '원래 값' } });
     expect(by.get('TEST-FAKE-002')!.payload.corrections).toHaveLength(1);
     expect(sealed.supplierEntered).toHaveLength(1);
@@ -63,7 +63,7 @@ describe('first run link (layer ① first source text)', () => {
     const first = await ingestRawSourceBatch(store, buildSharedSheetBatch({ ...sheet(['TEST-FAKE-001']), digest: undefined }), T, normalizeSharedSheet);
     const c2 = sheet(['TEST-FAKE-001'], T2); c2.tabs[0]!.values[1]![10] = 'changed';
     const second = await ingestRawSourceBatch(store, buildSharedSheetBatch(c2), T2, normalizeSharedSheet);
-    const raw = (await store.listRaw(second.runId)).find(r => (r.payload.values as unknown[])[4] === 'TEST-FAKE-001')!;
+    const raw = (await store.listRaw(second.runId)).find(r => (r.payload.values as unknown[])[sharedSheetHeaders.indexOf('차량번호')] === 'TEST-FAKE-001')!;
     expect(second.runId).not.toBe(first.runId);
     expect(raw.firstRunId).toBe(first.runId);
     expect((await store.listCandidates(second.runId))[0]!.candidate.firstRunId).toBe(first.runId);
@@ -100,7 +100,7 @@ describe('one plate = one canonical row (AI 상황실 #324 review)', () => {
   it('quarantines the same plate offered by two suppliers and attaches supplements only by supplier+plate', () => {
     const a = sharedSheetChannels.find(x => x.companyName === '웰릭스')!, b = sharedSheetChannels.find(x => x.code !== a.code && x.tab !== a.tab)!;
     const row = (company: string, plate: string) => sharedSheetHeaders.map(h => ({ 회사명: company, 차량번호: plate, 차량상태: '출고가능' } as Record<string, string>)[h] ?? '');
-    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-10-04-no-account',
+    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-11-19-screening-first',
       readTime: T, revision: 'r', tabs: [...new Set(sharedSheetChannels.map(x => x.tab))].map(title => {
         const values = [[...sharedSheetHeaders], ...(title === a.tab ? [row(a.companyName, 'TEST-FAKE-001'), row(a.companyName, 'TEST-FAKE-002')] : []),
           ...(title === b.tab ? [row(b.companyName, 'TEST-FAKE-001'), row(b.companyName, 'TEST-FAKE-003')] : [])];
@@ -110,7 +110,7 @@ describe('one plate = one canonical row (AI 상황실 #324 review)', () => {
       { supplierCode: a.code, plate: 'TEST-FAKE-002', source: 'SHEET_BACKUP', sourceRef: 'x', observedAt: T, values: { 차명: 'A값' } },
       { supplierCode: a.code, plate: 'TEST-FAKE-003', source: 'SHEET_BACKUP', sourceRef: 'x', observedAt: T, values: { 차명: '다른 공급사 차' } }], []);
     const recs = buildSharedSheetBatch(sealed).records;
-    const of = (company: string, plate: string) => recs.find(r => (r.payload.values as unknown[])[0] === company && (r.payload.values as unknown[])[4] === plate)!;
+    const of = (company: string, plate: string) => recs.find(r => (r.payload.values as unknown[])[0] === company && (r.payload.values as unknown[])[sharedSheetHeaders.indexOf('차량번호')] === plate)!;
     expect(of(a.companyName, 'TEST-FAKE-001').payload.quarantine).toBe('PLATE_ON_MULTIPLE_SUPPLIERS');
     expect(of(b.companyName, 'TEST-FAKE-001').payload.quarantine).toBe('PLATE_ON_MULTIPLE_SUPPLIERS');
     expect(of(a.companyName, 'TEST-FAKE-002').payload.supplierEntered).toMatchObject({ values: { 차명: 'A값' } });
@@ -122,7 +122,7 @@ describe('#324 third review', () => {
   it('counts a readable plate on a malformed row in the cross-supplier check', () => {
     const a = sharedSheetChannels.find(x => x.companyName === '웰릭스')!, b = sharedSheetChannels.find(x => x.code !== a.code && x.tab !== a.tab)!;
     const row = (company: string, plate: string) => sharedSheetHeaders.map(h => ({ 회사명: company, 차량번호: plate, 차량상태: '출고가능' } as Record<string, string>)[h] ?? '');
-    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-10-04-no-account',
+    const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-sheet', layoutVersion: '2026-11-19-screening-first',
       readTime: T, revision: 'r', tabs: [...new Set(sharedSheetChannels.map(x => x.tab))].map(title => {
         const values: (string | null)[][] = [[...sharedSheetHeaders], ...(title === a.tab ? [row(a.companyName, 'TEST-FAKE-001')] : []),
           ...(title === b.tab ? [row(b.companyName, 'TEST-FAKE-001').slice(0, 10)] : [])];

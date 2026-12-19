@@ -17,7 +17,7 @@ const time = '2026-10-14T00:00:00.000Z', now = Date.parse(time);
 
 function sheet(rows: Array<Record<string, SheetCell>>) {
   const channel = sharedSheetChannels[0]!, headers = [...sharedSheetHeaders, 'UID'];
-  const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-10-04-no-account',
+  const capture: SharedSheetCapture = { schema: 'shared-sheet-capture/v1', spreadsheetId: 'synthetic-only', layoutVersion: '2026-11-19-screening-first',
     readTime: time, revision: 'synthetic', tabs: [...new Set(sharedSheetChannels.map(c => c.tab))].map(title => {
       const values = [headers, ...(title === channel.tab ? rows.map(row => headers.map(h => ({ 회사명: channel.companyName,
         차량번호: '00가1001', 차량상태: '출고가능', 상품구분: '중고렌트', '12개월': 500000, 단기보증: '무보증', 장기보증: '무보증',
