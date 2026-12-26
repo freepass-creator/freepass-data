@@ -10,7 +10,7 @@ import { sharedSheetChannels, sharedSheetChannelOf, sharedSheetHeaders, type Sha
 import { planSourceCycle, applySourceCycle } from '../src/application/source-cycle.js';
 import { runSourceCycle, runUnattendedSourceCycle } from '../src/jobs/source-cycle.js';
 import { fileCycleControl } from '../src/adapters/source-cycle-control.js';
-import { createSourceCycleRuntime, runtimeCli, collectorObservationPlugin, refreshF05SourceObservations, runUnattended } from '../src/runtime/source-cycle-runtime.js';
+import { createSourceCycleRuntime, runtimeCli, collectorObservationPlugin, refreshF05SourceObservations, runUnattended, headerDriftAlert } from '../src/runtime/source-cycle-runtime.js';
 import { MemorySourceStore } from '../src/infra/source-memory-store.js';
 import { ingestSharedSheetObservedRows } from '../src/jobs/ingest-shared-sheet-canonical.js';
 import type { CycleProduct } from '../src/ports/source-cycle.js';
@@ -396,6 +396,24 @@ describe('existing unattended F05 producer source-head stage',()=>{
     expect(result.sourceObservations).toMatchObject({status:'APPLY_UNCERTAIN',reasonCode:'F05_SOURCE_ROWS_UNCERTAIN_REQUIRES_READBACK'});
     expect(result.reports![0]!.status).toBe('APPLIED');expect(fake.calls.some(c=>c.method==='PATCH')).toBe(true);
     expect(result.exit).toBe(1);expect((await control.load('F05_SOURCE_ROWS')).error).toBe('APPLY_UNCERTAIN');
+  });
+  it('puts the capture-structure check and different header column numbers into the alert so a header drift is not buried as a plain read failure',async()=>{
+    const {commands,dir}=await setup();
+    const control=fileCycleControl(dir,async(src,state)=>{await appendFile(join(dir,'heartbeats.jsonl'),JSON.stringify({source:src,...state})+'\n');});
+    const at=new Date().toISOString(),record={...product().record,observedAt:at};
+    const plugin=sourceCyclePlugin({sourceId:source,kind:'IRON',scopes:['inventory'],maxDowngradeRatio:1},async()=>({observedAt:at,complete:true,completedScopes:['inventory'],visibilityComplete:true,heldCount:0,rows:[{scope:'inventory',record}]}));
+    const drift=Object.assign(new Error('INVALID_SHARED_SHEET_CAPTURE'),{structure:{check:'HEADER',tab:'any',headerRowPresent:true,headerColumns:[4,5,6,36].map(position=>({column:'x',position,state:'DIFFERENT'}))}});
+    const result=await runUnattended([],{...env,SHEETS_TRANSPORT:'adc',SOURCE_CYCLE_PRIVATE_DIR:dir},[],{gwsBin:()=>null,gcloudToken:async()=>'synthetic'},()=>({plugins:[plugin],commands,control,directory:dir,identityStatus:()=> 'DISABLED',f05ObservedCapture:async()=>{throw drift;}}));
+    expect(result.sourceObservations).toMatchObject({status:'HOLD',reasonCode:'INVALID_SHARED_SHEET_CAPTURE'});
+    const alerts=(await readFile(join(dir,'alerts.jsonl'),'utf8')).split('\n').filter(Boolean).map(l=>JSON.parse(l).reason);
+    expect(alerts).toContain('F05_SOURCE_ROWS:INVALID_SHARED_SHEET_CAPTURE');expect(alerts).toContain('F05_SOURCE_ROWS:STRUCTURE_HEADER:COLS=4-36(4칸)');
+    expect(JSON.stringify(alerts)).not.toContain('any');
+  });
+  it('headerDriftAlert reports only the check item and column numbers, and nothing for errors without structure info',()=>{
+    expect(headerDriftAlert(new Error('READ_FAILED'))).toBeNull();expect(headerDriftAlert(null)).toBeNull();
+    expect(headerDriftAlert({structure:{check:'TAB_COUNT'}})).toBe('STRUCTURE_TAB_COUNT');
+    expect(headerDriftAlert({structure:{check:'bad check!'}})).toBeNull();
+    expect(headerDriftAlert({structure:{check:'HEADER',headerColumns:[{position:7},{position:'8'},{position:9}]}})).toBe('STRUCTURE_HEADER:COLS=7-9(2칸)');
   });
 });
 describe('native mappings and UID', () => {

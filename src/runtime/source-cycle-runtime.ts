@@ -687,6 +687,15 @@ type F05SourceObservationFailure = { schema: 'freepass-data.shared-sheet-source-
 /** Called only by the existing full F05 unattended producer. Activation follows
  * the single-owner cutover; manual plans and all other collectors stay unchanged.
  */
+/** 캡처 구조 실패(error.structure)를 알림용 한 줄로: «STRUCTURE_<검증항목>[:COLS=다른 열 번호(1부터) 목록]». 탭 이름·시트 값은 싣지 않는다(검증 항목과 열 번호뿐). 구조 정보가 없으면 null. */
+export function headerDriftAlert(error: unknown): string | null {
+  const structure = (error as { structure?: { check?: unknown; headerColumns?: Array<{ position?: unknown }> } } | null)?.structure;
+  if (!structure || typeof structure.check !== 'string' || !/^[A-Z0-9_]{1,40}$/.test(structure.check)) return null;
+  const positions = (structure.headerColumns ?? []).flatMap(c => typeof c.position === 'number' && Number.isInteger(c.position) && c.position > 0 ? [c.position] : []);
+  const span = positions.length ? `${positions[0]}-${positions[positions.length - 1]}(${positions.length}칸)` : '';
+  return `STRUCTURE_${structure.check}${span ? `:COLS=${span}` : ''}`;
+}
+
 export async function refreshF05SourceObservations(env: NodeJS.ProcessEnv, selectedSource: string | undefined, ports: {
   acquire: (source: string) => Promise<null | (() => Promise<void>)>;
   observedCapture?: () => Promise<SharedSheetCapture>;
@@ -788,6 +797,8 @@ export async function runUnattended(args: string[], env: NodeJS.ProcessEnv, acce
           mode: 'SOURCE_OBSERVATIONS_ONLY', status: state?.error === 'APPLY_UNCERTAIN' ? 'APPLY_UNCERTAIN' : 'HOLD',
           reasonCode, ...(state?.sourceObservationIntent ? { intent: state.sourceObservationIntent } : {}) };
         record.exit = 1; await alert(`F05_SOURCE_ROWS:${reasonCode}`);
+        // 시트 구조가 코드 정의와 다르면(머리글 순서 변경 등) 어느 검증 항목·어느 열인지 알림 한 줄에 같이 남긴다 — 11-19 심사방식 열 이동이 한 달간 «읽기 실패»로만 보이던 사고 재발 방지. 시트 값은 싣지 않는다.
+        const drift = headerDriftAlert(error); if (drift) await alert(`F05_SOURCE_ROWS:${drift}`);
         // Preserve the existing product collector; failed source storage is
         // independently non-green and its uncertain effect remains fenced.
       }
