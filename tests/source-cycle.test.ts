@@ -881,6 +881,30 @@ describe('죽은 프로세스의 잠금 인계 (강제 종료로 RP030 이 «중
     expect((await readdir(dir)).includes(path.split(/[\\/]/).at(-1)!)).toBe(true);   // 잠금은 그대로
     expect(await readFile(join(dir, 'alerts.jsonl'), 'utf8')).toContain('DEAD_LOCK_HELD');
   });
+  const lockNamed = async (name: string, owner: unknown, ageMs: number) => {
+    const dir = await mkdtemp(join(tmpdir(), 'lock-')); dirs.push(dir);
+    const path = join(dir, `${stableDigest(name)}.lock`);
+    await writeFile(path, JSON.stringify(owner));
+    const when = new Date(Date.now() - ageMs); await utimes(path, when, when);
+    return { dir, path };
+  };
+  it('sole-owner lock F05_SOURCE_ROWS is taken over even when general takeover is off (TAKEOVER=0 single-source runner); other names still hold with an alert', async () => {
+    const pid = deadPid(), sole = await lockNamed('F05_SOURCE_ROWS', { token: 'dead', pid }, STALE_LOCK_MS + 60_000);
+    const release = await fileCycleControl(sole.dir, async () => {}).acquire('F05_SOURCE_ROWS');   // takeOverDeadLocks 기본 꺼짐
+    expect(release).not.toBeNull();
+    expect((await readdir(sole.dir)).some(n => n.includes(`.lock.dead-pid-${pid}-`))).toBe(true);
+    await release!();
+    const other = await lockNamed('RP013', { token: 'dead', pid: deadPid() }, STALE_LOCK_MS + 60_000);
+    expect(await fileCycleControl(other.dir, async () => {}).acquire('RP013')).toBeNull();   // 다른 이름은 그대로 보류+알림
+    expect((await readdir(other.dir)).includes(other.path.split(/[\\/]/).at(-1)!)).toBe(true);
+    expect(await readFile(join(other.dir, 'alerts.jsonl'), 'utf8')).toContain('DEAD_LOCK_HELD');
+  });
+  it('sole-owner lock never takes a recent lock or a live owner', async () => {
+    const recent = await lockNamed('F05_SOURCE_ROWS', { token: 'x', pid: deadPid() }, 30_000);
+    expect(await fileCycleControl(recent.dir, async () => {}).acquire('F05_SOURCE_ROWS')).toBeNull();
+    const live = await lockNamed('F05_SOURCE_ROWS', { token: 'x', pid: process.pid }, STALE_LOCK_MS + 60_000);
+    expect(await fileCycleControl(live.dir, async () => {}).acquire('F05_SOURCE_ROWS')).toBeNull();
+  });
   it('the scheduled run also takes over an empty or unreadable old lock (crash before/while writing owner info), never a recent one', async () => {
     expect(await (await lockFor('', 30_000)).ctrl.acquire('SRC')).toBeNull();                         // 최근 빈 잠금
     for (const owner of ['', '{"token":"partial"', { token: 'x' }] as unknown[]) {
