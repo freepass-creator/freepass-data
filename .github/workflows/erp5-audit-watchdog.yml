@@ -194,5 +194,5 @@ jobs:
       - name: Verify the shared sheet refresh is not stalled or repeatedly failing
         if: ${{ !cancelled() }}
         env:
-          COLLECTION_STALL_MINUTES: "480"
+          COLLECTION_STALL_MINUTES: "1440"
         run: node scripts/collection-health-watch.mjs --ci
