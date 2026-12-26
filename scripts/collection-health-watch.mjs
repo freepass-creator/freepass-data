@@ -16,7 +16,7 @@ export const FAIL_STREAK = 3;
 const ALERT_REPEAT_MINUTES = 60;
 
 /** runs: gh run list 의 {event, conclusion, status, createdAt, updatedAt}. 예약 실행만 쓴다. */
-export function evaluate(runs, now = new Date()) {
+export function evaluate(runs, now = new Date(), stallMinutes = STALL_MINUTES) {
   const sched = runs.filter(r => r.event === 'schedule')
     .map(r => ({ ...r, at: new Date(r.createdAt) }))
     .sort((a, b) => b.at - a.at);
@@ -28,7 +28,7 @@ export function evaluate(runs, now = new Date()) {
   const minutesSinceSuccess = lastSuccess ? Math.round((now - lastSuccess.at) / 60000) : null;
   const alerts = [];
   if (minutesSinceSuccess === null) alerts.push('NO_SCHEDULED_SUCCESS_IN_WINDOW');
-  else if (minutesSinceSuccess > STALL_MINUTES) alerts.push(`STALLED_${minutesSinceSuccess}MIN`);
+  else if (minutesSinceSuccess > stallMinutes) alerts.push(`STALLED_${minutesSinceSuccess}MIN`);
   if (streak >= FAIL_STREAK) alerts.push(`CONSECUTIVE_FAILURES_${streak}`);
   return {
     observedAt: now.toISOString(),
@@ -50,7 +50,28 @@ export function shouldLogAlert(previous, current, now = new Date()) {
   return now - new Date(previous.lastAlertAt ?? 0) >= ALERT_REPEAT_MINUTES * 60000;
 }
 
+// GitHub 감사 감시에서 부르는 판정(대표 12-26): 파일을 쓰지 않고 경보가 있으면 실패 코드를 돌려준다.
+export async function ciCheck(env = process.env, fetchRuns = listRuns) {
+  const stallMinutes = Number(env.COLLECTION_STALL_MINUTES);
+  if (!Number.isInteger(stallMinutes) || stallMinutes <= 0) throw new Error('COLLECTION_STALL_MINUTES_REQUIRED');
+  const state = evaluate(await fetchRuns(env.GITHUB_REPOSITORY || 'freepass-creator/freepass-data'), new Date(), stallMinutes);
+  return { code: state.alerts.length ? 2 : 0, state };
+}
+
+async function listRuns(repo) {
+  const { stdout } = await run('gh', ['run', 'list', '-R', repo, '--workflow', WORKFLOW, '--event', 'schedule', '--branch', 'main', '--limit', '50',
+    '--json', 'event,conclusion,status,createdAt'], { maxBuffer: 8 << 20 });
+  return JSON.parse(stdout);
+}
+
 async function main() {
+  if (process.argv.includes('--ci')) {
+    const { code, state } = await ciCheck();
+    console.log(JSON.stringify(state));
+    if (code) console.log(`::error::공유 시트 갱신 경보 ${state.alerts.join(',')} 마지막 예약 성공=${state.lastScheduledSuccessAt ?? '없음'} 연속 실패=${state.consecutiveFailures}`);
+    process.exitCode = code;
+    return;
+  }
   const repo = process.env.FREEPASS_DATA_REPO || 'freepass-creator/freepass-data';
   const dir = process.env.COLLECTION_HEALTH_DIR || join(process.env.LOCALAPPDATA || homedir(), 'freepass-data', 'collection-health');
   await mkdir(dir, { recursive: true });

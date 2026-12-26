@@ -182,3 +182,17 @@ jobs:
           path: audit-watchdog-summary.json
           retention-days: 90
           if-no-files-found: warn
+
+      # 공통 시트 → FreePass Data 갱신의 멈춤·연속 실패 경보(대표 12-26). 감사 판정과 무관하게 돈다. 되돌리기는 아래 두 단계 삭제.
+      - name: Check out the shared sheet health rule
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/collection-health-watch.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Verify the shared sheet refresh is not stalled or repeatedly failing
+        if: ${{ !cancelled() }}
+        env:
+          COLLECTION_STALL_MINUTES: "480"
+        run: node scripts/collection-health-watch.mjs --ci
