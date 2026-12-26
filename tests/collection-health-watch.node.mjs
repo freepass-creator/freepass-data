@@ -32,9 +32,9 @@ test('같은 경보는 1시간 안에는 다시 기록하지 않음', () => {
 });
 
 const ago = (min, conclusion) => ({ event: 'schedule', conclusion, status: 'completed', createdAt: new Date(Date.now() - min * 60000).toISOString() });
-const check = runs => ciCheck({ COLLECTION_STALL_MINUTES: '480' }, async () => runs);
-test('CI 판정: 8시간 안 성공이면 통과', async () => { assert.equal((await check([ago(400, 'success')])).code, 0); });
-test('CI 판정: 8시간 넘게 성공이 없으면 막힘', async () => { assert.equal((await check([ago(500, 'success')])).code, 2); });
+const check = runs => ciCheck({ COLLECTION_STALL_MINUTES: '1440' }, async () => runs);
+test('CI 판정: 24시간 안 성공이면 통과', async () => { assert.equal((await check([ago(1400, 'success')])).code, 0); });
+test('CI 판정: 24시간 넘게 성공이 없으면 막힘', async () => { assert.equal((await check([ago(1500, 'success')])).code, 2); });
 test('CI 판정: 연속 3회 실패면 막힘', async () => { assert.equal((await check([ago(10, 'failure'), ago(20, 'failure'), ago(30, 'failure'), ago(40, 'success')])).code, 2); });
 test('CI 판정: 실행 기록이 없으면 막힘', async () => { assert.equal((await check([])).code, 2); });
 test('CI 판정: 기준 분이 없으면 거부', async () => { await assert.rejects(ciCheck({}, async () => []), /REQUIRED/); });
